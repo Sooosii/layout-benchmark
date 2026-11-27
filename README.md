@@ -7,11 +7,12 @@ Visualization of Metabolic Networks*.
 Every model is laid out with every algorithm, drawn the same way and shown side by side, next to a hand-drawn
 reference layout where there is one. Every drawing is then scored: general graph-drawing metrics, metrics for what
 a pathway map needs, and its similarity to the reference. Report: <https://elixir2026-project22.github.io/layout-benchmark/>
-(per model the pictures and a table of scores; a summary page with each layout's median rank per metric).
+(per model the pictures and a table of scores; a summary page with each layout's median rank per metric, and the median
+of project 22's pathway layout scorer's combined score).
 
-> Status: 38 layouts on 48 models in 6 sets, all scored. No combined score yet: the weights of the metrics are
-> still to be decided. Reproducibility: the same seed twice (`layout-benchmark reproducibility`) and across seeds
-> (`--seeds`). Planned: SBML Layout + Render output per layout, cofactor clones and a split by pathway.
+> Status: 39 layouts on 48 models in 6 sets, all scored, each drawing checked for reproducibility (the same seed
+> twice: `layout-benchmark reproducibility`, and across seeds: `--seeds`), with the pathway layout scorer's combined
+> score. Planned: SBML Layout + Render output per layout, cofactor clones and a split by pathway.
 
 ## Input
 
@@ -23,7 +24,7 @@ All inputs are listed, with where they come from, in [`benchmark.yaml`](benchmar
 | Inborn metabolic disorders (IMD maps) | 11 | 15–54, 5–22 | the Escher map itself | Jadzia Murphy's Escher maps drawn on Recon3D for the [VMH](https://vmh.life/maps), via the project's `data_shared`; shown with permission, not for reuse. Only maps already online in the VMH: amino acid metabolism, glycolysis, pentose metabolism, pyruvate metabolism and the Krebs cycle; the others are unpublished |
 | Stress Knowledge Map (PSS) | 2 (JA, SA pathways) | 117–193, 82–159 | – | [skm.nib.si](https://skm.nib.si), CC BY-NC 4.0 |
 | BRENDA pathways | 8 | 13–102, 5–103 | the pathway on BRENDA's pathway map | project's `data_shared`; map: BRENDA, CC BY 4.0 |
-| Reactome | 1 | 101, 47 | Reactome's diagram (the model's own SBML Layout) | [Reactome](https://reactome.org/content/detail/R-HSA-77289) |
+| Reactome | 1 | 101, 47 | Reactome's diagram (the model's own SBML Layout) | [Reactome](https://reactome.org/content/detail/R-HSA-77289): data CC0, pathway diagram CC BY 4.0 ([licence](https://reactome.org/license)) |
 | Genome-scale and core models | 4 (E. coli core, iCH360, *Mycoplasma*, iML1515) | 72–1877, 95–2712 | – | [BiGG Models](http://bigg.ucsd.edu/) (e_coli_core via `data_shared`, iML1515 directly; educational, research and non-profit use); [iCH360](https://github.com/marco-corrao/iCH360) (MIT) and *Mycoplasma genitalium* from The SEED (2013 version; licence not stated), via `data_shared` |
 
 [`data_shared`](https://github.com/elixir2026-project22/data_shared) is private to the project. Left out as too
@@ -46,7 +47,8 @@ each modifier its SBGN arc (catalysis, inhibition, stimulation, …).
 
 | Family | Algorithms |
 |---|---|
-| [sbml_pathway_layout](https://github.com/elixir2026-project22/automatic_layout_following_our_rules-claude) (`rules-claude`) | the project's layout rules: cycles as rings, pathways as layered backbones, cofactors written inside the reaction box (whole model in one drawing) |
+| [automatic_layout_following_our_rules](https://github.com/elixir2026-project22/automatic_layout_following_our_rules) (`proj22-rules`) | the project's layout rules: cycles as rings, pathways as layered backbones, cofactors written inside the reaction box (whole model in one drawing) |
+| [small-pathway-layout](https://github.com/elixir2026-project22/small-pathway-layout) | pathway-sized maps (up to 150 reactions): a main line (a known pathway such as glycolysis, else the longest chain) with branches off it, curated cycles (TCA, urea, methionine, Calvin, glyoxylate) as rings, main metabolites and cofactors from the source's annotations, cofactors as clones |
 | [ecmapper](https://github.com/elixir2026-project22/ecmapper/blob/main/DRAFT_MAP.md) (`ecmapper-brenda`, `-packed`) | draft maps from the BRENDA pathway map, matched by EC number: the subsystems arranged with few crossing links, or packed without them |
 | [MetaCarto](https://github.com/forxhunter/MetaCarto) | constructive layout of metabolic maps (whole-model canvas) |
 | [sbml2map](https://github.com/elixir2026-project22/sbml2map) | constraint-based, on a grid (an exact optimisation with a time limit; heuristic placement on large models) |
@@ -71,16 +73,19 @@ are kept. Known limits:
   modifiers (enzymes, regulators). sbml2map also leaves out inorganic species (water, protons, O2, CO2, phosphate,
   ammonium) and the reactions with nothing else, fails on variable stoichiometry (the PSS models), and its
   optimisation stops at a time limit, so its result can depend on the machine's speed.
-- sbml_pathway_layout writes cofactors inside the reaction boxes instead of drawing them as nodes (our pictures
-  don't show that text), and merges species that share a name within a compartment
-  ([its issue #1](https://github.com/elixir2026-project22/automatic_layout_following_our_rules-claude/issues/1)).
-  It doesn't write a drawing that breaks its own rules; the benchmark runs it with `--write-failing`
-  ([its PR #3](https://github.com/elixir2026-project22/automatic_layout_following_our_rules-claude/pull/3)), so such
-  drawings are shown (the picture doesn't say which of its rules failed).
+- small-pathway-layout runs with its defaults: it refuses models of more than 150 reactions (an error row), and
+  doesn't draw modifiers, protons, exchange reactions or biomass and other pseudo-reactions (it draws those as small
+  drains, which aren't read). It merges species that share a name or annotation.
+- automatic_layout_following_our_rules writes cofactors inside the reaction boxes instead of drawing them as nodes (our
+  pictures don't show that text). It doesn't write a drawing that breaks its own rules; the benchmark runs it with
+  `--write-failing` ([its PR #3](https://github.com/elixir2026-project22/automatic_layout_following_our_rules/pull/3)),
+  so such drawings are shown (the picture doesn't say which of its rules failed).
 - ecmapper draws only the reactions it can match to the BRENDA map (by EC number, or added next to matched ones),
   and puts subsystems drawn elsewhere already on a separate map (`set_aside`), which isn't read; its `--split` mode
   (several maps, no common coordinates) isn't used.
-- Graphviz fdp isn't reproducible from its seed (#4).
+- SBMLNetwork's auto layout takes no seed: it gives a different drawing on every run. (The Graphviz layouts run in a
+  clean process, so fdp too gives one drawing per seed:
+  [#21](https://github.com/elixir2026-project22/layout-benchmark/pull/21).)
 - MetaCarto has no seed of its own, but its map depends on the order of Python's sets, which changes from process to
   process: the tools' Python runs with `PYTHONHASHSEED` set to the run's seed, so that a seed gives one map.
 
@@ -91,20 +96,27 @@ does the same during a run) and writes the report with them. Each drawing is sco
 timeout (`--timeout`, 600 s), several at once with `--jobs N`; a drawing whose metrics fail or time out has no
 metrics and the reason in the `metrics_error` column.
 
-Every metric is taken on **the drawing as shown**, in the tool's own coordinates: a clone is a node with its own
-edges, nodes a tool leaves out are absent, and routed edges count as the polylines drawn (a piece several edges
-share counts once). No metric depends on our common drawing scale: the general ones don't change under a uniform
-scale, and overlaps use each tool's own node sizes. The general graph-drawing metrics come from
+Every metric is taken on **the drawing as shown**, in the tool's own coordinates: a clone is a node with its own edges,
+nodes a tool leaves out are absent, and routed edges count as the polylines drawn (a piece several edges share counts
+once). No metric depends on our common drawing scale: the general ones don't change under a uniform scale, and overlaps
+use each tool's own node sizes. The general graph-drawing metrics come from
 [gdMetriX](https://github.com/livus/gdMetriX). The pathway-map metrics follow the layout rules of BioHackathon 2026
-project 22, as raw values (no thresholds or scores), as its two implementations define them: the browser
-[pathway layout scorer](https://github.com/elixir2026-project22/frontend-tool-pathway-scorer) (`core.js`) and
-sbml_pathway_layout's `svg_layout_metrics.py`; where they differ, we take the definition that measures the layout
-itself (not the file format, not what else a tool draws, not a computing limit), else the scorer's. "Reproducible"
-is the reproducibility check; "labels at fixed positions" doesn't apply (our renderer places the labels). Next to
-the rules, a few checks of our own (whole model drawn, compartments, placement by edge direction). The comparison
-with the reference is this package's. The report says which is which (the
-top row of each score table's header), and the summary page lists every metric with its source and how it is
-calculated.
+project 22, as raw values (no thresholds or scores), as its two implementations define them: the browser [pathway layout
+scorer](https://github.com/elixir2026-project22/frontend-tool-pathway-scorer) (`core.js`) and
+automatic_layout_following_our_rules's `svg_layout_metrics.py`; where they differ, we take the definition that measures
+the layout itself (not the file format, not what else a tool draws, not a computing limit), else the scorer's.
+"Reproducible" is the reproducibility check; "labels at fixed positions" doesn't apply (our renderer places the labels).
+Next to the rules, a few checks of our own (whole model drawn, compartments, placement by edge direction). The
+comparison with the reference is this package's. The report says which is which (the top row of each score table's
+header), and the summary page lists every metric with its source and how it is calculated.
+
+The **score** (first in the pathway-maps columns) is the scorer's combined score, applied to these rule values
+(`scorer.py`, the thresholds and weights of `core.js` at c1f2ef7, its own choices; checked equal to `core.js` on every
+drawing of the full run): each rule 0–100, linear between the scorer's pass and fail values (a band for aspect ratio
+and density), and the score the weighted mean over the rules that apply (hard rules 2, soft 1; a rule without a value
+doesn't apply, "labels at fixed positions" never). Next to it, the hard rules passed. In the summary: the median score
+over the models a layout drew (failed runs left out: see "laid out") and the median share of hard rules passed. The
+raw values and the median ranks stay.
 
 | What it checks | Source | Metric (column; better) |
 |---|---|---|
@@ -165,9 +177,13 @@ git clone --depth 1 --branch v2.0.0 https://github.com/forxhunter/MetaCarto.git 
 git clone https://github.com/elixir2026-project22/sbml2map.git .tools/sbml2map
 (cd .tools/sbml2map && uv venv --python 3.12 && uv pip install -r requirements-layout.txt -r requirements-escher.txt)
 
-# sbml_pathway_layout (the project's layout rules)
-git clone https://github.com/elixir2026-project22/automatic_layout_following_our_rules-claude.git .tools/sbml_pathway_layout
-(cd .tools/sbml_pathway_layout && uv venv --python 3.12 && uv pip install networkx numpy matplotlib)
+# automatic_layout_following_our_rules (the project's layout rules)
+git clone https://github.com/elixir2026-project22/automatic_layout_following_our_rules.git .tools/automatic_layout_following_our_rules
+(cd .tools/automatic_layout_following_our_rules && uv venv --python 3.12 && uv pip install networkx numpy matplotlib)
+
+# small-pathway-layout (Anja Tietz; pathway-sized maps)
+git clone https://github.com/elixir2026-project22/small-pathway-layout.git .tools/small-pathway-layout
+(cd .tools/small-pathway-layout && uv sync)
 
 # ecmapper (GPL-3.0): draft maps from the BRENDA map
 git clone https://github.com/elixir2026-project22/ecmapper.git .tools/ecmapper
@@ -188,7 +204,7 @@ The full cycle:
 uv run layout-benchmark fetch benchmark.yaml                     # 1. download the models into data/<set>/
 uv run layout-benchmark run benchmark.yaml -o results/all        # 2. lay out (hours on the big models)
 uv run layout-benchmark score results/all --manifest benchmark.yaml --jobs 6   # 3. the metrics
-uv run layout-benchmark publish results/all site --name all      # 4. a copy for GitHub Pages (no local paths)
+uv run layout-benchmark publish results/all results/site --name all   # 4. a copy for GitHub Pages (no local paths)
 ```
 
 Partial runs and redrawing:
@@ -253,7 +269,8 @@ Step-by-step notes are in `CLAUDE.md` ("How to add").
 MIT (code). The input data keep their own licences, credited per model in the report: the metabolismregulation
 gallery maps and BRENDA's pathway map are CC BY 4.0 (<https://metabolismregulation.github.io/about/>,
 <https://www.brenda-enzymes.org/copy.php>); the Stress Knowledge Map data are CC BY-NC 4.0; the IMD maps are Jadzia
-Murphy's, for the VMH, shown with permission and not for reuse; BiGG Models (e_coli_core, iML1515) are © 2019 The
+Murphy's, for the VMH, shown with permission and not for reuse; Reactome's data are CC0 and its pathway diagrams CC BY
+4.0 (<https://reactome.org/license>; the diagram is the reference, redrawn by this benchmark); BiGG Models (e_coli_core, iML1515) are © 2019 The
 Regents of the University of California, free for educational, research and non-profit use
 (<https://bigg.ucsd.edu/>); iCH360 is MIT; the *Mycoplasma* model (The SEED, 2013) states no licence. gdMetriX, used for the general metrics, is GPL-3.0: it is imported, not included; a bundle that
 includes it must follow the GPL. The JavaScript layout libraries (cytoscape.js and its extensions, graphology,

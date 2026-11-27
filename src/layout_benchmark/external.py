@@ -6,8 +6,8 @@
   (an exact optimisation, heuristic placement on large models), written as an Escher map.
 - ecmapper (https://github.com/elixir2026-project22/ecmapper, GPL-3.0): draft maps from the BRENDA pathway map,
   matched by EC number; the subsystems arranged with few crossing links, or packed. An Escher map.
-- sbml_pathway_layout
-  (https://github.com/elixir2026-project22/automatic_layout_following_our_rules-claude): the project's layout
+- automatic_layout_following_our_rules
+  (https://github.com/elixir2026-project22/automatic_layout_following_our_rules): the project's layout
   rules (cycles as rings, pathways as layered backbones, cofactors written in the reaction box). An Escher map.
 
 Escher maps are read back as a ``Drawing`` (``escher_drawing``): every metabolite node, clones included, and
@@ -66,6 +66,8 @@ def escher_drawing(pathway: Pathway, escher_map: list | dict) -> Drawing:
     drawn = {}  # escher node id -> drawing node id
     for nid, node in nodes.items():
         if node.get("node_type") != "metabolite" or node.get("bigg_id") not in lookup:
+            continue
+        if pathway.graph.nodes[lookup[node["bigg_id"]]]["kind"] != SPECIES:  # an id that is a reaction's
             continue
         sid = lookup[node["bigg_id"]]
         primary = bool(node.get("node_is_primary"))
@@ -194,6 +196,14 @@ def sbml2map(pathway: Pathway, seed: int) -> Drawing:
     return _run_tool("sbml2map", args, "escher_map.json", pathway, seed)
 
 
+def small_pathway_layout(pathway: Pathway, seed: int) -> Drawing:
+    """Anja Tietz's small-pathway-layout (``sbml_autolayout``) with its defaults: main metabolites and cofactors from
+    the source's annotations, curated cycles and main paths; models of more than 150 reactions refused; modifiers,
+    exchange reactions and protons not drawn. Read from its Escher map. Deterministic: ``seed`` is ignored."""
+    args = ["-m", "sbml_autolayout", "{model}", "-o", "{out}/map"]
+    return _run_tool("small-pathway-layout", args, "map.escher.json", pathway, seed)
+
+
 def _python(name: str) -> Path:
     python = TOOLS_DIR / name / ".venv" / "bin" / "python"
     if not python.exists():
@@ -252,12 +262,12 @@ def rules_layout(pathway: Pathway, seed: int) -> Drawing:
     """sbml_pathway_layout.py, the whole model in one drawing (``--max-cluster`` above any model's size; by default
     models of more than 60 reactions are split into several drawings), read from its Escher map; drawings that break
     its rules too (``--write-failing``, its PR #3). Deterministic: ``seed`` is ignored."""
-    python = _python("sbml_pathway_layout")
+    python = _python("automatic_layout_following_our_rules")
     if pathway.source is None:
-        raise RuntimeError("sbml_pathway_layout needs the SBML file")
+        raise RuntimeError("automatic_layout_following_our_rules needs the SBML file")
     with tempfile.TemporaryDirectory() as tmp:
         args = [
-            str(TOOLS_DIR / "sbml_pathway_layout" / "sbml_pathway_layout.py"),
+            str(TOOLS_DIR / "automatic_layout_following_our_rules" / "sbml_pathway_layout.py"),
             str(Path(pathway.source).resolve()),
             "--out",
             str(Path(tmp) / "model"),

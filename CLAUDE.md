@@ -5,7 +5,7 @@ Guidance for Claude Code in this repository.
 ## What this is
 
 **layout-benchmark**: a benchmark of automatic layout algorithms for pathway maps in SBML, from BioHackathon Europe
-2026, project 22 (*Open Pathway Maps*). Every model is laid out with many algorithms (38), drawn the same way, and
+2026, project 22 (*Open Pathway Maps*). Every model is laid out with many algorithms (39), drawn the same way, and
 shown side by side with its reference layout where it has one. The report is published at
 <https://elixir2026-project22.github.io/layout-benchmark/>. `README.md` is the user documentation: keep it in step
 with changes (layouts, options, output).
@@ -19,10 +19,10 @@ with changes (layouts, options, output).
   in the expected order (also the report's order); `LAYOUTS`, `GROUP`, `LINKS`, `expected_rank` are derived from
   it. `js/layout.mjs` runs the cytoscape.js layouts headless in Node, `js/graph.mjs` graphology's (Sigma.js) and
   Reagraph's.
-- `external.py`: MetaCarto, sbml2map, ecmapper (`ecmapper-brenda`, `-packed`) and sbml_pathway_layout
-  (`rules-claude`); all write Escher maps, read back as drawings (clones of metabolites and reactions, routes kept).
-  `sbmlnet.py` + `sbmlnetwork_helper.py`: SBMLNetwork's auto layout and its reader for SBML Layout; the helper runs
-  in SBMLNetwork's own environment.
+- `external.py`: MetaCarto, sbml2map, ecmapper (`ecmapper-brenda`, `-packed`), automatic_layout_following_our_rules
+  (`proj22-rules`) and small-pathway-layout; all write Escher maps, read back as drawings (clones of metabolites and
+  reactions, routes kept). `sbmlnet.py` + `sbmlnetwork_helper.py`: SBMLNetwork's auto layout and its reader for SBML
+  Layout; the helper runs in SBMLNetwork's own environment.
 - `versions.py`: each layout's tool and package versions (`LayoutSpec.tool` and `.packages`), recorded by `run`
   in `tool_version`; `versions OUT` fills rows made before (only while the tools are still at those versions). A
   `.tools/` folder that is no clone of its own (SBMLNetwork) gets its pip version, never the benchmark's commit.
@@ -37,7 +37,9 @@ with changes (layouts, options, output).
 - `metrics.py`: gdMetriX's general metrics plus our pathway-specific ones, on the drawing as shown (`score`,
   `run --metrics`); `METRICS`: one `Metric` per column (label, group, direction, what it measures, source, how it is
   calculated), `SOURCES`: where metrics come from (shown in the report's headers and summary). `rules.py`: the
-  project's layout rules (`rule_*` columns), called from `all_metrics`.
+  project's layout rules (`rule_*` columns), called from `all_metrics`. `scorer.py`: the pathway layout scorer's
+  combined score (core.js's thresholds and weights at c1f2ef7, as data) from the `rule_*` values and the
+  reproducibility check; computed in the report (`report._scorer`), not stored in `results.csv`.
 - `reproducibility.py`: the same model and seed laid out twice and compared (`compare_runs`: exact, congruent, differs;
   `check`: one row per model and layout; `across_seeds`: each layout once per seed, compared with the first seed's
   drawing, `SEED_COLUMNS`); the `reproducibility` command writes its own table (`--seeds` for the second). `--against OUT`: a
@@ -52,9 +54,9 @@ with changes (layouts, options, output).
 
 - `uv sync --extra tests`; `(cd src/layout_benchmark/js && npm ci)`; `uv run pytest` (unit tests need no external
   tools; the tools' layouts are skipped in the per-layout test).
-- External tools live in `.tools/` (untracked), each in its own uv environment: MetaCarto (v2.0.0), sbml2map,
-  ecmapper, sbml_pathway_layout, SBMLNetwork (0.5.12, needs IPython and Skia). Setup commands are in the README.
-  Without a tool, its layout reports an error.
+- External tools live in `.tools/` (untracked), each in its own uv environment: MetaCarto (v2.0.0), sbml2map, ecmapper,
+  automatic_layout_following_our_rules, small-pathway-layout, SBMLNetwork (0.5.12, needs IPython and Skia). Setup
+  commands are in the README. Without a tool, its layout reports an error.
 - Graphviz from the system (`pygraphviz`). Distribution builds may lack GTS: the force-directed programs use
   `overlap=scale`, and sfdp prints "not built with triangulation library" but still returns a layout.
 - Data: `uv run layout-benchmark fetch benchmark.yaml` caches every model in `data/<set>/` and writes
@@ -67,10 +69,11 @@ with changes (layouts, options, output).
   2. `uv run layout-benchmark render results/all --manifest benchmark.yaml`: redraws every picture and the page from
      the saved positions in seconds, without rerunning layouts.
      `uv run layout-benchmark score results/all --manifest benchmark.yaml`: the metrics, from the saved drawings,
-     into `results.csv` (`--only`, `--layouts` for part; `--jobs 6` on this machine, 8 cores; each drawing in its own
+     into `results.csv` (`--only`, `--layouts` for part; `--jobs N` drawings at once; each drawing in its own
      process with `--timeout`, 600 s; failures in `metrics_error`).
   3. `uv run layout-benchmark publish results/all results/site --name all`: a copy without local paths.
-  4. Publish: `results/site` as the single commit of the `gh-pages` branch, force-pushed (it replaces the site).
+  4. Publish: `results/site` copied over a worktree of the `gh-pages` branch and committed as a normal commit (a
+     force-push that would replace the branch's history is refused); only on the user's go-ahead.
 - `results.csv` is written after every model, so a stopped run keeps everything that finished. Each command
   reads it once and rewrites it whole, so only one command per OUT folder at a time (`locked`, `OUT/.lock`; ad hoc
   scripts must not call `_apply_manifest` on a partial set of rows: it writes them back). `run --append --layouts X`
@@ -130,7 +133,7 @@ time), check the report, and publish only on the user's go-ahead.
 3. A test with a drawing whose value is known; the README Metrics table (rule, metric, column, direction) and, for
    a decision about it, Decisions below.
 4. `score results/all --manifest benchmark.yaml --jobs 6` (all drawings: the new column for every model; about
-   an hour on this machine), then check the report.
+   an hour with `--jobs 6`), then check the report.
 
 ## Decisions (from the project lead)
 
@@ -169,6 +172,10 @@ time), check the report, and publish only on the user's go-ahead.
     counted as wrong);
   - stress dropped for now (a sum over pairs, not comparable between models); area per node left out (it would
     depend on our scale).
+  - **the scorer's combined score** (`scorer.py`, user 2026-11-13, issue #26): the scorer's thresholds and weights
+    re-implemented in Python, pinned to core.js c1f2ef7 (cross-checked: equal to core.js's `evaluate()` on all 1,785
+    drawings of the full run); JavaScript rounding (halves up). Summary: median over the models a layout drew,
+    failed runs left out (the "laid out" column shows them). The raw values and ranks stay next to it.
   - **the project's layout rules** (`rules.py`, user 2026-11-12): raw values only (no thresholds, scores or
     overall), written from the definitions of the scorer's `core.js` and `svg_layout_metrics.py` (no code copied:
     neither has a licence). Where they differ: the shared definition; else the one measuring the layout itself (not
@@ -184,12 +191,13 @@ time), check the report, and publish only on the user's go-ahead.
     both `rule_opposite_share` and our `participant_consistency` (it sees routed corners). Bands and groups are
     spans: keep each contiguous (tested).
 - **Licences**: code MIT. Gallery maps CC BY 4.0 (credited per model in the report). BRENDA (its pathway map
-  included) CC BY 4.0. MetaboMAPS' uploaded maps CC BY 4.0 (terms of use, "License for uploaded pathways"). The Stress Knowledge Map (PSS)
+  included) CC BY 4.0. Reactome (reactome.org/license, read 2026-11-13): data CC0, pathway diagrams CC BY 4.0 with
+  credit, a link to the licence and modifications marked (our reference is its diagram, redrawn). The Stress Knowledge Map (PSS)
   data CC BY-NC 4.0. IMD maps: Jadzia Murphy's, mostly unpublished, for the VMH (2026-11-12, Slack): only the
   "Amino Acid Metabolism Disorders" folder, Glycolysis, Pentose Metabolism and Pyruvate metabolism and the Krebs
   cycle (11 maps, online in the VMH; not Beta Oxidation) may be run and shown, credit "shown with permission, not
-  for reuse"; VMH states no licence for its maps. The other 33 maps' results are in `results/removed-imd/` (local
-  only). BiGG Models (e_coli_core, iML1515): © 2019 UC
+  for reuse"; VMH states no licence for its maps. The other 33 maps were removed from the
+  benchmark and its results. BiGG Models (e_coli_core, iML1515): © 2019 UC
   Regents, educational, research and non-profit use, the notice with every copy. iCH360: MIT (its repository;
   which copy data_shared holds is unconfirmed). Mycoplasma: The SEED 2013 (site gone), licence not stated (Sébastien
   Moretti). A model's own `credit`/`licence` in the manifest win over its set's.
@@ -203,10 +211,15 @@ time), check the report, and publish only on the user's go-ahead.
 - sbml2map replaced sbml2escher (2026-11-11: the sbml2escher repository is gone; same options and output). Its
   optimisation stops at a time limit (`--time-limit`, 60 s), so results can depend on the machine's speed.
 - ecmapper draws only what it matches to the BRENDA map; subsystems it sets aside go to a separate map (not read);
-  `--split` (several maps without common coordinates) isn't used. sbml_pathway_layout writes cofactors inside
-  reaction boxes (fewer nodes placed), is slow on large models in one drawing, and ignores the seed. It refuses
-  drawings that break its rules; we pass `--write-failing` (its PR #3, branch `write-rule-breaking-drawings`, checked
-  out in `.tools/` until merged) so they are shown.
+  `--split` (several maps without common coordinates) isn't used. automatic_layout_following_our_rules writes cofactors
+  inside reaction boxes (fewer nodes placed), is slow on large models in one drawing, and ignores the seed. It refuses
+  drawings that break its rules; we pass `--write-failing` (its PR #3) so they are shown.
+- small-pathway-layout (Anja Tietz) runs with its defaults: more than 150 reactions refused (`--max-reactions`);
+  modifiers, protons, exchange reactions and pseudo-reactions (biomass: small drains, not read) not drawn; species
+  merged by name or annotation (`--no-name-match` would keep the name part off). Deterministic (seed ignored). Its
+  Escher map keeps the SBML ids (since its c3f77d8; before, most metabolites didn't match the model). Not used: its
+  `--previous` (extend an existing map, issue #18) and `--notation sbgn`. Don't take models from its `examples/`
+  (an IMD map not cleared for publishing, PSS data).
 - The tools' Python runs with `PYTHONHASHSEED` set to the seed (`external._tool_env`): MetaCarto's map depends on the
   order of Python's sets (e_coli_core: a different map in every process without it, the same map with it; another
   seed, another map). graphology's random start takes `rng` explicitly (`js/graph.mjs`): its default is the

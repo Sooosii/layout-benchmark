@@ -76,8 +76,17 @@ SOURCES = {
         "layout rule of BioHackathon 2026 project 22, computed by this benchmark",
         (
             "a layout rule of BioHackathon Europe 2026 project 22 (Open Pathway Maps), as defined by its two "
-            "implementations (the project's browser pathway layout scorer, core.js, and sbml_pathway_layout's "
-            "svg_layout_metrics.py), computed by this benchmark on the drawing; where the two differ, the choice is stated"
+            "implementations (the project's browser pathway layout scorer, core.js, and "
+            "automatic_layout_following_our_rules's svg_layout_metrics.py), computed by this benchmark on the drawing; "
+            "where the two differ, the choice is stated"
+        ),
+    ),
+    "scorer": (
+        "pathway maps (project 22's layout rules and this benchmark's checks)",
+        "project 22's pathway layout scorer: its thresholds and weights, on this benchmark's rule values",
+        (
+            "the combined score of BioHackathon Europe 2026 project 22's pathway layout scorer (core.js, its "
+            "thresholds and weights: its own choices), applied to the rule values this benchmark computes"
         ),
     ),
     "reference": (
@@ -426,6 +435,10 @@ METRICS = [
         "the model nodes placed in both the layout and the reference",
     ),
 ]
+# the report's order of the sources: the pathway maps (the project's rules, then our own checks), the comparison
+# with the reference, general graph drawing last; within a source, as listed above
+_SOURCE_ORDER = {"project rules": 0, "pathway": 0, "reference": 1, "gdMetriX": 2, "gdMetriX definition": 2}
+METRICS.sort(key=lambda m: _SOURCE_ORDER[m.source])
 
 
 # --- graphs from the drawing -------------------------------------------------------------------------------------
@@ -631,7 +644,10 @@ def reference_similarity(pos: Positions, reference: Positions, k: int = 5) -> di
         return {"procrustes": None, "distance_correlation": None, "knn_preservation": None, "reference_nodes": None}
     a = np.array([pos[n] for n in common], dtype=float)
     b = np.array([reference[n] for n in common], dtype=float)
-    _, _, disparity = procrustes(b, a)
+    try:
+        disparity = float(procrustes(b, a)[2])
+    except ValueError:  # all common nodes at one point (in either drawing): no shape to compare
+        disparity = None
     corr = spearmanr(pdist(a), pdist(b)).statistic
     k = min(k, len(common) - 1)
 
@@ -643,7 +659,7 @@ def reference_similarity(pos: Positions, reference: Positions, k: int = 5) -> di
     ka, kb = knn(a), knn(b)
     preservation = float(np.mean([len(x & y) / k for x, y in zip(ka, kb)]))
     return {
-        "procrustes": float(disparity),
+        "procrustes": disparity,
         "distance_correlation": float(corr),
         "knn_preservation": preservation,
         "reference_nodes": float(len(common)),

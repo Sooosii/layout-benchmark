@@ -193,6 +193,23 @@ def test_compartment_metrics_use_the_drawn_boxes(tmp_path):
     assert compartment_metrics(d, p)["compartments_overlapping"] == 1
 
 
+def test_reference_similarity_survives_a_drawing_on_one_point():
+    ref = {"a": (0, 0), "b": (1, 0), "c": (0, 2)}
+    m = reference_similarity(dict.fromkeys(ref, (5.0, 5.0)), ref)
+    assert m["procrustes"] is None and m["reference_nodes"] == 3
+
+
+def test_best_value_leaves_out_failed_runs():
+    from layout_benchmark.report import _best
+
+    rows = [
+        {"layout": "a", "seconds": "0.05", "error": "not set up"},
+        {"layout": "b", "seconds": "2"},
+        {"layout": "reference", "seconds": "0"},
+    ]
+    assert _best(rows, "seconds", "lower") == 2
+
+
 def test_reference_similarity_invariances():
     ref = {"a": (0, 0), "b": (1, 0), "c": (0, 2), "d": (3, 1), "e": (2, 4)}
     # rotated 90°, scaled 5x, mirrored, moved
@@ -843,7 +860,29 @@ def test_report_shows_the_reproducibility_check_where_it_was_run(tmp_path):
             | {"model": "m", "layout": "igraph-fr", "verdict": "congruent", "mirrored": "True", "max_shift": "0.4"}
         )
     index = write_report(tmp_path, rows).read_text()
-    assert '<td data-v="exact" class="c-pw first yes"' in index
-    assert '<td data-v="mirrored" class="c-pw first no"' in index
+    # after the scorer's score (first in the pathway band), which counts the check as its "reproducible" rule
+    assert '<td data-v="exact" class="c-pw yes"' in index
+    assert '<td data-v="mirrored" class="c-pw no"' in index
+    assert '<td data-v="100" class="c-pw first best" title="reproducible 100' in index
     summary = (tmp_path / "summary.html").read_text()
     assert ">1 / 1</td>" in summary and ">0 / 1</td>" in summary
+
+
+def test_sbmlnetwork_layout_has_only_the_runs_timeout(monkeypatch, tiny_sbml):
+    """SBMLNetwork's layout has no timeout of its own (the run's timeout applies, as to every layout); reading an
+    SBML Layout keeps one (it runs outside a layout run)."""
+    from layout_benchmark import sbmlnet
+    from layout_benchmark.graph import read_sbml
+
+    timeouts = []
+
+    def fake_helper(*args, timeout=600):
+        timeouts.append((args[0], timeout))
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(sbmlnet, "_helper", fake_helper)
+    pathway = read_sbml(tiny_sbml)
+    for call in (lambda: sbmlnet.autolayout(pathway, 0), lambda: sbmlnet.read_layout(pathway, tiny_sbml)):
+        with pytest.raises(RuntimeError, match="stop"):
+            call()
+    assert timeouts == [("layout", None), ("read", 600)]
