@@ -192,7 +192,7 @@ def check(
         spec = item if isinstance(item, ModelSpec) else spec_for(item)
         model = (names or {}).get(spec.path, spec.name or spec.path.stem)
         full = model_pathway(spec, model)
-        base = dict(model=model, fraction=fraction, seed=seed, reactions=len(full.reactions))
+        base = {"model": model, "fraction": fraction, "seed": seed, "reactions": len(full.reactions)}
         runs = [(name, mode) for name in layouts for mode in modes if mode != "native" or name in NATIVE]
         full_runs: dict[str, tuple] = {}  # relayout: the full model's drawing per layout, shared by the scenarios
         with tempfile.TemporaryDirectory() as tmp:
