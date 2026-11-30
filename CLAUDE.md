@@ -55,7 +55,12 @@ with changes (layouts, options, output).
   renumbers; clones keyed by their links), compared with `compare_extension` (the shifts are
   `reproducibility.shifts`, shared with `compare_runs`; `kept_share` is `metrics.kept_in_place` without alignment).
   The `extend` command writes its own table (`COLUMNS`); runs go through `runner.run_in_process`. Not in the report
-  yet; `warm`/`pinned` (agreed in #18) come next.
+  yet. `warm`/`pinned` (`EXTENSIONS`, agreed in #18 as separate rows): the full model laid out from `start_positions`
+  (the reduced drawing, new nodes in waves next to their placed neighbours), through the adapters' keyword-only
+  `previous`/`pin` (their default run is unchanged): networkx spring `fixed=`, Graphviz `pos` / `pos!` with
+  `inputscale=72` (input in inches otherwise), cytoscape positions sent y-down and fCoSE's `fixedNodeConstraint`.
+  Only those: in the spike, fCoSE, cose-bilkent, cola, igraph and networkx as a start moved as much as a new layout,
+  `lock()` is ignored headless, and fdp doesn't keep pins. neato translates its output: read `kept_share_aligned`.
 - `datasets.py`: `fetch` (downloads a manifest's files, GitHub with a token for private repositories) and
   `escher_to_sbml` (models from Escher maps that come without one: the IMD maps).
 - `scripts/gallery_manifest.py`: writes the gallery's entries of `benchmark.yaml` (one-off, run when it changes).

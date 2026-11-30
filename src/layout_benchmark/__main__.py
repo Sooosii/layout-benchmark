@@ -518,7 +518,12 @@ def _layouts_and_models(models, layouts, only, data):
     help="The share of the reactions the reduced model leaves out.",
 )
 @click.option("--scenarios", default="tail,random", show_default=True, help="Comma-separated: tail, random.")
-@click.option("--modes", default="relayout,native", show_default=True, help="Comma-separated: relayout, native.")
+@click.option(
+    "--modes",
+    default="relayout,native",
+    show_default=True,
+    help="Comma-separated: relayout, native, warm, pinned (warm and pinned only for the layouts that honour them).",
+)
 def extend(models, layouts, out, seed, timeout, only, data, fraction, scenarios, modes):
     """Build on a previous layout: lay out each of MODELS (a manifest or SBML files, as for `run`) with some reactions
     removed, extend the drawing to the full model, and measure how far the nodes both drawings have moved, in the

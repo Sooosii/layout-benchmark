@@ -33,10 +33,32 @@ from .rules import is_cofactor
 from .runner import model_pathway, run_in_process, run_layout, spec_for
 
 SCENARIOS = ("tail", "random")
-MODES = ("relayout", "native")  # relayout: the full model again, same seed; native: the tool's own way to extend
+# relayout: the full model again, same seed; native: the tool's own way to extend; warm: the library starts from the
+# reduced drawing; pinned: the library keeps the reduced drawing's nodes where they are
+MODES = ("relayout", "native", "warm", "pinned")
 MIN_REACTIONS = 5  # smaller models are too small to remove a share of
 # the tools with a way of their own to extend a map: (reduced, full, seed) -> (reduced drawing, extended drawing)
 NATIVE = {"small-pathway-layout": small_pathway_layout_extended, "open-meta-maps": open_meta_maps_extended}
+
+
+def _builds_on(name: str, pin: bool):
+    def run(pathway: Pathway, seed: int, previous: Positions) -> Positions:
+        from .layouts import LAYOUTS
+
+        return LAYOUTS[name](pathway, seed, previous=previous, pin=pin)
+
+    return run
+
+
+# (layout, mode) -> (full pathway, seed, start positions) -> positions. Only where the library honours it (the spike
+# in #18: fCoSE's fixedNodeConstraint, networkx's fixed, neato's pinned pos; as a start, only neato kept the drawing:
+# fCoSE, cose-bilkent, cola, igraph and networkx moved as much as a new layout, and fdp didn't keep pins).
+EXTENSIONS = {
+    ("networkx-spring", "pinned"): _builds_on("networkx-spring", pin=True),
+    ("graphviz-neato", "warm"): _builds_on("graphviz-neato", pin=False),
+    ("graphviz-neato", "pinned"): _builds_on("graphviz-neato", pin=True),
+    ("cytoscape-fcose", "pinned"): _builds_on("cytoscape-fcose", pin=True),
+}
 COLUMNS = [
     "model",
     "layout",
@@ -262,7 +284,7 @@ def check(
         model = (names or {}).get(spec.path, spec.name or spec.path.stem)
         full = model_pathway(spec, model)
         base = {"model": model, "fraction": fraction, "seed": seed, "reactions": len(full.reactions)}
-        runs = [(name, mode) for name in layouts for mode in modes if mode != "native" or name in NATIVE]
+        runs = [(name, mode) for name in layouts for mode in modes if _applies(name, mode)]
         full_runs: dict[str, tuple] = {}  # relayout: the full model's drawing per layout, shared by the scenarios
         with tempfile.TemporaryDirectory() as tmp:
             for scenario in scenarios:
@@ -281,6 +303,19 @@ def check(
                         yield _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs)
 
 
+def _applies(name: str, mode: str) -> bool:
+    if mode == "relayout":
+        return True
+    if mode == "native":
+        return name in NATIVE
+    return (name, mode) in EXTENSIONS
+
+
+def _extended(name: str, mode: str, full: Pathway, seed: int, previous: Positions) -> Drawing:
+    """The full model laid out building on ``previous`` (a warm or pinned mode, ``EXTENSIONS``)."""
+    return Drawing.of(full, EXTENSIONS[(name, mode)](full, seed, start_positions(full, previous, seed)))
+
+
 def _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs) -> dict:
     if mode == "native":
         pair, seconds, error = run_in_process(NATIVE[name], (reduced, full, seed), timeout)
@@ -295,9 +330,12 @@ def _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs) -> dic
         if error or first is None:
             row["error"] = error or "no drawing"
             return row
-        if name not in full_runs:
-            full_runs[name] = run_layout(name, full, seed=seed, timeout=timeout)
-        second, seconds, error = full_runs[name]
+        if mode in ("warm", "pinned"):
+            second, seconds, error = run_in_process(_extended, (name, mode, full, seed, first.pos), timeout)
+        else:
+            if name not in full_runs:
+                full_runs[name] = run_layout(name, full, seed=seed, timeout=timeout)
+            second, seconds, error = full_runs[name]
         row["seconds_extended"] = round(seconds, 3)
         if error or second is None:
             row["error"] = error or "no drawing"

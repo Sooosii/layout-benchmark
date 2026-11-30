@@ -220,7 +220,7 @@ and how it is calculated are on the report's summary page
 | Pathway maps, ours: compartments | this package | `species_outside_compartment`, `compartments_overlapping` (lower), where the tool draws compartment boxes |
 | Close to the reference | this package | `procrustes` (lower), `distance_correlation` (higher), `knn_preservation` (higher), `reference_kept` (the share of the reference drawn as it is there, within 1% of its diagonal; not ranked) |
 | Reproducibility (a hard rule of project 22) | `layout-benchmark reproducibility` (its own table) | `verdict`, `max_shift`, `median_shift` (lower) |
-| Build on a previous layout | `layout-benchmark extend` (its own table, `extend.csv`; not in the report yet) | `max_shift`, `median_shift` (lower), `kept_share` (`metrics.kept_in_place`, within 1% of the diagonal; higher), `kept_share_aligned` (the same after one uniform scale and translation), `procrustes`, the extended drawing's `score` and `hard_passed` |
+| Build on a previous layout | `layout-benchmark extend` (its own table, `extend.csv`; not in the report yet; modes: `relayout` every layout, `native` small-pathway-layout and Open Meta Maps, `warm` graphviz-neato, `pinned` cytoscape-fcose, networkx-spring and graphviz-neato: the only libraries that kept a previous drawing when given it, #18) | `max_shift`, `median_shift` (lower), `kept_share` (`metrics.kept_in_place`, within 1% of the diagonal; higher), `kept_share_aligned` (the same after one uniform scale and translation), `procrustes`, the extended drawing's `score` and `hard_passed` |
 | Scale | | runtime and timeouts are in `results.csv`; not scored yet |
 
 **Reproducibility** has its own table, `OUT/reproducibility.csv`, which the report of OUT shows (a verdict per model
@@ -277,6 +277,7 @@ uv run layout-benchmark reproducibility benchmark.yaml --against results/all -o 
 uv run layout-benchmark reproducibility benchmark.yaml --seeds 0,1,2,3,4 -o seeds.csv
 # building on a previous layout: 20% of the reactions removed, laid out, extended to the full model (its own table)
 uv run layout-benchmark extend benchmark.yaml -o results/all/extend.csv --fraction 0.2 --scenarios tail,random
+uv run layout-benchmark extend benchmark.yaml -o pinned.csv --modes relayout,warm,pinned   # libraries given the previous drawing
 ```
 
 `--append` keeps the other models' rows in `results.csv`; with `--layouts`, only those layouts' rows are replaced

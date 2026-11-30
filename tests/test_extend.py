@@ -474,3 +474,34 @@ def test_cytoscape_fcose_pinned_keeps_every_given_node(tmp_path):
     assert set(pos) == set(p.graph)
     for n, (x, y) in given.items():
         assert pos[n] == pytest.approx((x, y), abs=1e-6), n
+
+
+_SUPPORTED = {
+    ("networkx-spring", "pinned"),
+    ("graphviz-neato", "warm"),
+    ("graphviz-neato", "pinned"),
+    ("cytoscape-fcose", "pinned"),
+}
+
+
+def test_warm_and_pinned_rows_only_where_supported(chain):
+    """The spike (#18): only these libraries honour start positions or pins; other layouts get no such rows."""
+    from layout_benchmark.extend import EXTENSIONS, check
+
+    assert set(EXTENSIONS) == _SUPPORTED
+    layouts = ["networkx-spring", "graphviz-neato", "cytoscape-fcose", "graphviz-dot", "cytoscape-fcose-compartments"]
+    rows = list(check([chain], layouts, modes=("warm", "pinned"), scenarios=("tail",), timeout=120))
+    assert {(r["layout"], r["mode"]) for r in rows} == _SUPPORTED and len(rows) == 4
+    assert all(not r["error"] for r in rows), rows
+
+
+def test_pinned_rows_keep_the_reduced_drawing(chain):
+    from layout_benchmark.extend import check
+
+    layouts = ["networkx-spring", "graphviz-neato", "cytoscape-fcose"]
+    rows = list(check([chain], layouts, modes=("pinned",), scenarios=("tail", "random"), timeout=120))
+    assert len(rows) == 6
+    for r in rows:
+        assert r["kept_share_aligned"] == 1.0, r
+        if r["layout"] != "graphviz-neato":  # neato translates its output
+            assert r["max_shift"] == pytest.approx(0.0, abs=1e-9), r
