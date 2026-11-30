@@ -126,3 +126,61 @@ def test_compare_extension_with_too_few_shared_nodes():
 
     r = compare_extension({"a": (0, 0), "b": (1, 1)}, {"a": (0, 0), "b": (1, 1), "c": (2, 2)})
     assert r["max_shift"] is None and r["unmoved_share"] is None and r["nodes_compared"] == 2
+
+
+def test_relayout_rows(chain):
+    from layout_benchmark.extend import COLUMNS, check
+
+    rows = list(check([chain], ["networkx-spring", "graphviz-neato"], seed=0, timeout=120))
+    assert len(rows) == 4 and {r["mode"] for r in rows} == {"relayout"}
+    assert {(r["layout"], r["scenario"]) for r in rows} == {
+        (lay, s) for lay in ("networkx-spring", "graphviz-neato") for s in ("tail", "random")
+    }
+    for r in rows:
+        assert list(r) == COLUMNS and not r["error"], r
+        assert r["removed"] == 2 and r["reactions"] == 10 and r["nodes_new"] > 0
+        assert isinstance(r["score"], (int, float)) and r["hard_passed"].count("/") == 1
+
+
+def test_a_failing_layout_gives_an_error_row(chain, monkeypatch):
+    from layout_benchmark import layouts
+    from layout_benchmark.extend import check
+
+    def broken(pathway, seed):
+        raise RuntimeError("broken")
+
+    monkeypatch.setitem(layouts.LAYOUTS, "broken", broken)
+    rows = list(check([chain], ["broken", "networkx-spring"], scenarios=("random",), timeout=120))
+    assert [r["layout"] for r in rows] == ["broken", "networkx-spring"]
+    assert "broken" in rows[0]["error"] and rows[0]["max_shift"] is None
+    assert not rows[1]["error"] and rows[1]["max_shift"] is not None
+
+
+def test_native_only_where_a_tool_has_it(chain):
+    from layout_benchmark.extend import check
+
+    assert list(check([chain], ["networkx-spring"], modes=("native",))) == []
+
+
+def test_too_small_model(tiny_sbml):
+    from layout_benchmark.extend import check
+
+    rows = list(check([tiny_sbml], ["networkx-spring"]))
+    assert [(r["scenario"], r["mode"], r["error"]) for r in rows] == [
+        ("tail", "relayout", "too small"),
+        ("random", "relayout", "too small"),
+    ]
+
+
+@pytest.mark.skipif(
+    not (
+        __import__("layout_benchmark.external", fromlist=["TOOLS_DIR"]).TOOLS_DIR / "small-pathway-layout" / ".venv"
+    ).exists(),
+    reason="small-pathway-layout is not set up in .tools/",
+)
+def test_native_small_pathway_layout_keeps_the_previous_positions(chain):
+    from layout_benchmark.extend import check
+
+    rows = list(check([chain], ["small-pathway-layout"], modes=("native",), scenarios=("tail",), timeout=300))
+    assert len(rows) == 1 and not rows[0]["error"], rows
+    assert rows[0]["unmoved_share"] == 1.0

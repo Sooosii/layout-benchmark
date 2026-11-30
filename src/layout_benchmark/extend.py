@@ -9,8 +9,11 @@ Reduced models are made from the benchmark's own models, in two scenarios:
 Both are reproducible from the seed.
 """
 
+import dataclasses
 import random
+import tempfile
 from collections import deque
+from collections.abc import Iterator
 from pathlib import Path
 
 import libsbml
@@ -18,11 +21,40 @@ import networkx as nx
 import numpy as np
 from scipy.spatial import procrustes
 
-from .drawing import Positions
+from .drawing import Drawing, Positions
+from .external import small_pathway_layout_extended
 from .graph import REACTION, Pathway
+from .manifest import ModelSpec
 from .reproducibility import shifts
+from .runner import model_pathway, run_in_process, run_layout, spec_for
 
 SCENARIOS = ("tail", "random")
+MODES = ("relayout", "native")  # relayout: the full model again, same seed; native: the tool's own way to extend
+MIN_REACTIONS = 5  # smaller models are too small to remove a share of
+# the tools with a way of their own to extend a map: (reduced, full, seed) -> (reduced drawing, extended drawing)
+NATIVE = {"small-pathway-layout": small_pathway_layout_extended}
+COLUMNS = [
+    "model",
+    "layout",
+    "scenario",
+    "mode",
+    "fraction",
+    "seed",
+    "reactions",
+    "removed",
+    "max_shift",
+    "median_shift",
+    "unmoved_share",
+    "procrustes",
+    "nodes_compared",
+    "nodes_new",
+    "nodes_lost",
+    "score",
+    "hard_passed",
+    "seconds_reduced",
+    "seconds_extended",
+    "error",
+]
 UNMOVED_BELOW = 1e-6  # a shift (share of the diagonal) at most this: the node stayed where it was
 LINKING_MAX_REACTIONS = 4  # a species in more reactions (a cofactor: ATP, NAD) doesn't link them for ``tail``
 
@@ -130,3 +162,81 @@ def compare_extension(reduced: Positions, extended: Positions) -> dict[str, obje
     except ValueError:  # one drawing puts every shared node at one point
         pass
     return result
+
+
+def _score(drawing: Drawing, pathway: Pathway, layout: str) -> tuple[float | None, str]:
+    """The pathway layout scorer's combined score of a drawing and its hard rules passed ("passed/applying")."""
+    from .metrics import all_metrics
+    from .scorer import evaluate
+
+    s = evaluate(all_metrics(drawing, pathway, layout=layout))
+    return s["overall"], f"{s['hard_pass']}/{s['hard_total']}"
+
+
+def check(
+    models: list[Path | ModelSpec],
+    layouts: list[str],
+    seed: int = 0,
+    timeout: float = 300.0,
+    names: dict[Path, str] | None = None,
+    fraction: float = 0.2,
+    scenarios: tuple[str, ...] = SCENARIOS,
+    modes: tuple[str, ...] = MODES,
+) -> Iterator[dict]:
+    """One row (``COLUMNS``) per model, layout, scenario and mode: the reduced model (``reactions_to_remove``) laid
+    out, then the full one (``relayout``: laid out again with the same seed, every layout; ``native``: the tool's own
+    way, only the layouts in ``NATIVE``), and the two drawings compared (``compare_extension``), with the extended
+    drawing's score. Each run in its own process with ``timeout``; a failure is the row's ``error``. Models with
+    fewer than ``MIN_REACTIONS`` reactions get rows with the error "too small"."""
+    for item in models:
+        spec = item if isinstance(item, ModelSpec) else spec_for(item)
+        model = (names or {}).get(spec.path, spec.name or spec.path.stem)
+        full = model_pathway(spec, model)
+        base = dict(model=model, fraction=fraction, seed=seed, reactions=len(full.reactions))
+        runs = [(name, mode) for name in layouts for mode in modes if mode != "native" or name in NATIVE]
+        full_runs: dict[str, tuple] = {}  # relayout: the full model's drawing per layout, shared by the scenarios
+        with tempfile.TemporaryDirectory() as tmp:
+            for scenario in scenarios:
+                reduced, removed = None, None
+                if len(full.reactions) >= MIN_REACTIONS:
+                    remove = reactions_to_remove(full, scenario, fraction, seed)
+                    path = write_reduced(spec.path, set(remove), Path(tmp) / scenario / spec.path.name)
+                    reduced, removed = model_pathway(dataclasses.replace(spec, path=path), model), len(remove)
+                for name, mode in runs:
+                    row = dict.fromkeys(COLUMNS)
+                    row.update(base, layout=name, scenario=scenario, mode=mode, removed=removed)
+                    if reduced is None:
+                        row["error"] = "too small"
+                        yield row
+                    else:
+                        yield _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs)
+
+
+def _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs) -> dict:
+    if mode == "native":
+        pair, seconds, error = run_in_process(NATIVE[name], (reduced, full, seed), timeout)
+        row["seconds_extended"] = round(seconds, 3)
+        if error or pair is None:
+            row["error"] = error or "no drawing"
+            return row
+        first, second = pair
+    else:
+        first, seconds, error = run_layout(name, reduced, seed=seed, timeout=timeout)
+        row["seconds_reduced"] = round(seconds, 3)
+        if error or first is None:
+            row["error"] = error or "no drawing"
+            return row
+        if name not in full_runs:
+            full_runs[name] = run_layout(name, full, seed=seed, timeout=timeout)
+        second, seconds, error = full_runs[name]
+        row["seconds_extended"] = round(seconds, 3)
+        if error or second is None:
+            row["error"] = error or "no drawing"
+            return row
+    row.update(compare_extension(first.pos, second.pos))
+    scored, _, error = run_in_process(_score, (second, full, name), timeout)
+    if error or scored is None:
+        row["error"] = f"score: {error or 'none'}"
+    else:
+        row["score"], row["hard_passed"] = scored
+    return row

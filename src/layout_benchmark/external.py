@@ -147,25 +147,30 @@ def _tool_env(seed: int) -> dict[str, str]:
     return {**os.environ, "PYTHONHASHSEED": str(seed % 2**32)}
 
 
-def _run_tool(name: str, args: list[str], out_glob: str, pathway: Pathway, seed: int = 0) -> Drawing:
+def _run_tool(
+    name: str, args: list[str], out_glob: str, pathway: Pathway, seed: int = 0, out: Path | None = None
+) -> Drawing:
     """Run a tool under ``.tools/<name>`` (its own ``.venv``) with an output folder, read the Escher map it
-    writes (``out_glob`` inside that folder). ``seed`` fixes Python's hash randomisation (``_tool_env``)."""
+    writes (``out_glob`` inside that folder). ``seed`` fixes Python's hash randomisation (``_tool_env``). ``out``:
+    the output folder, kept for a later run (default: a temporary one)."""
+    if out is None:
+        with tempfile.TemporaryDirectory() as tmp:
+            return _run_tool(name, args, out_glob, pathway, seed, Path(tmp))
     tool = TOOLS_DIR / name
     python = _python(name)
     if pathway.source is None:
         raise RuntimeError(f"{name} needs the SBML file")
     model = str(Path(pathway.source).resolve())
-    with tempfile.TemporaryDirectory() as tmp:
-        result = subprocess.run(
-            [str(python), *[a.format(model=model, out=tmp) for a in args]],
-            cwd=tool,
-            capture_output=True,
-            text=True,
-            check=False,
-            env=_tool_env(seed),
-        )
-        maps = sorted(Path(tmp).glob(out_glob))  # tools may exit non-zero on their own checks and still write it
-        return _escher_file(pathway, maps[0] if maps else Path(tmp) / out_glob, result)
+    result = subprocess.run(
+        [str(python), *[a.format(model=model, out=str(out)) for a in args]],
+        cwd=tool,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=_tool_env(seed),
+    )
+    maps = sorted(out.glob(out_glob))  # tools may exit non-zero on their own checks and still write it
+    return _escher_file(pathway, maps[0] if maps else out / out_glob, result)
 
 
 def metacarto(pathway: Pathway, seed: int) -> Drawing:
@@ -202,6 +207,31 @@ def small_pathway_layout(pathway: Pathway, seed: int) -> Drawing:
     exchange reactions and protons not drawn. Read from its Escher map. Deterministic: ``seed`` is ignored."""
     args = ["-m", "sbml_autolayout", "{model}", "-o", "{out}/map"]
     return _run_tool("small-pathway-layout", args, "map.escher.json", pathway, seed)
+
+
+def small_pathway_layout_extended(reduced: Pathway, full: Pathway, seed: int) -> tuple[Drawing, Drawing]:
+    """small-pathway-layout's own way to build on a map (issue #18): the reduced model laid out, then the full model
+    with ``--previous`` the first run's SBML, which keeps every position it has and places only what is new. Both
+    runs in one folder; returns (reduced drawing, extended drawing)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        first = _run_tool(
+            "small-pathway-layout",
+            ["-m", "sbml_autolayout", "{model}", "-o", "{out}/reduced"],
+            "reduced.escher.json",
+            reduced,
+            seed,
+            out,
+        )
+        second = _run_tool(
+            "small-pathway-layout",
+            ["-m", "sbml_autolayout", "{model}", "-o", "{out}/full", "--previous", "{out}/reduced.sbml"],
+            "full.escher.json",
+            full,
+            seed,
+            out,
+        )
+    return first, second
 
 
 def _python(name: str) -> Path:
