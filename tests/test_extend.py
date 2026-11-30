@@ -91,7 +91,7 @@ def test_reduced_sbml_keeps_no_glyph_of_a_removed_reaction(chain, tmp_path):
     assert "r0" not in glyphs
 
 
-def test_compare_extension_counts_new_lost_and_unmoved():
+def test_compare_extension_counts_new_lost_and_kept():
     from layout_benchmark.extend import compare_extension
     from layout_benchmark.reproducibility import shifts
 
@@ -99,7 +99,7 @@ def test_compare_extension_counts_new_lost_and_unmoved():
     extended = {"a": (0.0, 0.0), "b": (3.0, 0.0), "c": (3.0, 4.0), "e": (5.0, 5.0), "f": (6.0, 6.0)}
     r = compare_extension(reduced, extended)
     assert (r["nodes_compared"], r["nodes_new"], r["nodes_lost"]) == (3, 2, 1)
-    assert r["unmoved_share"] == pytest.approx(2 / 3)
+    assert r["kept_share"] == pytest.approx(2 / 3)
     assert r["max_shift"] == shifts(reduced, extended)[3].max()
 
 
@@ -110,7 +110,7 @@ def test_compare_extension_on_clones():
     reduced = {"m1": (0.0, 0.0), "m1__2": (5.0, 0.0), "r1": (0.0, 5.0)}
     extended = {"m1": (0.0, 0.0), "r1": (0.0, 5.0), "m1__2": (5.0, 0.0), "m1__3": (9.0, 9.0)}
     r = compare_extension(reduced, extended)
-    assert (r["nodes_compared"], r["nodes_new"], r["nodes_lost"], r["unmoved_share"]) == (3, 1, 0, 1.0)
+    assert (r["nodes_compared"], r["nodes_new"], r["nodes_lost"], r["kept_share"]) == (3, 1, 0, 1.0)
 
 
 def test_procrustes_is_zero_for_a_moved_copy():
@@ -118,14 +118,14 @@ def test_procrustes_is_zero_for_a_moved_copy():
 
     reduced = {"a": (0.0, 0.0), "b": (3.0, 0.0), "c": (0.0, 4.0)}
     r = compare_extension(reduced, {k: (x + 100.0, y) for k, (x, y) in reduced.items()})
-    assert r["procrustes"] == pytest.approx(0.0, abs=1e-12) and r["unmoved_share"] == 0.0
+    assert r["procrustes"] == pytest.approx(0.0, abs=1e-12) and r["kept_share"] == 0.0
 
 
 def test_compare_extension_with_too_few_shared_nodes():
     from layout_benchmark.extend import compare_extension
 
     r = compare_extension({"a": (0, 0), "b": (1, 1)}, {"a": (0, 0), "b": (1, 1), "c": (2, 2)})
-    assert r["max_shift"] is None and r["unmoved_share"] is None and r["nodes_compared"] == 2
+    assert r["max_shift"] is None and r["kept_share"] is None and r["nodes_compared"] == 2
 
 
 def test_relayout_rows(chain):
@@ -183,7 +183,7 @@ def test_native_small_pathway_layout_keeps_the_previous_positions(chain):
 
     rows = list(check([chain], ["small-pathway-layout"], modes=("native",), scenarios=("tail",), timeout=300))
     assert len(rows) == 1 and not rows[0]["error"], rows
-    assert rows[0]["unmoved_share"] == 1.0
+    assert rows[0]["kept_share"] == 1.0
 
 
 def test_the_reduced_model_keeps_its_companion_files(chain, tmp_path):
@@ -231,3 +231,13 @@ def test_reduced_sbml_drops_references_to_removed_reactions(chain, tmp_path):
     ]
     members = [m.getIdRef() for g in model.getPlugin("groups").getListOfGroups() for m in g.getListOfMembers()]
     assert fluxes == ["r5"] and members == ["r5"]
+
+
+def test_kept_share_follows_kept_in_place():
+    """Issue #18 (Carissa): the share kept in place is metrics.kept_in_place without alignment, within 1% of the
+    diagonal, so the table follows the benchmark's one definition."""
+    from layout_benchmark.extend import compare_extension
+
+    reduced = {"a": (0.0, 0.0), "b": (100.0, 0.0), "c": (0.0, 100.0)}
+    extended = {"a": (0.5, 0.0), "b": (100.0, 0.0), "c": (0.0, 103.0)}  # a: 0.35% of the diagonal, c: 2.1%
+    assert compare_extension(reduced, extended)["kept_share"] == pytest.approx(2 / 3)

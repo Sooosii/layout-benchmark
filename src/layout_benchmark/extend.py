@@ -26,6 +26,7 @@ from .drawing import Drawing, Positions
 from .external import small_pathway_layout_extended
 from .graph import REACTION, Pathway
 from .manifest import ModelSpec
+from .metrics import kept_in_place
 from .reproducibility import shifts
 from .runner import model_pathway, run_in_process, run_layout, spec_for
 
@@ -45,7 +46,7 @@ COLUMNS = [
     "removed",
     "max_shift",
     "median_shift",
-    "unmoved_share",
+    "kept_share",
     "procrustes",
     "nodes_compared",
     "nodes_new",
@@ -56,7 +57,6 @@ COLUMNS = [
     "seconds_extended",
     "error",
 ]
-UNMOVED_BELOW = 1e-6  # a shift (share of the diagonal) at most this: the node stayed where it was
 LINKING_MAX_REACTIONS = 4  # a species in more reactions (a cofactor: ATP, NAD) doesn't link them for ``tail``
 
 
@@ -160,7 +160,8 @@ def _drop_references(model: libsbml.Model, removed: set[str]) -> None:
 def compare_extension(reduced: Positions, extended: Positions) -> dict[str, object]:
     """How a drawing of the reduced model and its extension to the full model compare, on the drawn nodes both have
     (``shifts``, as the reproducibility check measures them): ``max_shift`` and ``median_shift`` (fractions of the
-    larger drawing's diagonal), ``unmoved_share`` (shared nodes that moved at most ``UNMOVED_BELOW``),
+    larger drawing's diagonal), ``kept_share`` (shared nodes kept in place: ``metrics.kept_in_place`` without
+    alignment, within ``metrics.KEPT_TOLERANCE`` of the reduced drawing's diagonal, the benchmark's one definition),
     ``procrustes`` (what remains after the best alignment: whether the shared part kept its shape, even if moved),
     and how many drawn nodes are shared, only in the extension (``nodes_new``) or only in the reduced drawing
     (``nodes_lost``). The shift columns are None with fewer than three shared nodes."""
@@ -168,7 +169,7 @@ def compare_extension(reduced: Positions, extended: Positions) -> dict[str, obje
     result: dict[str, object] = {
         "max_shift": None,
         "median_shift": None,
-        "unmoved_share": None,
+        "kept_share": None,
         "procrustes": None,
         "nodes_compared": len(nodes),
         "nodes_new": len(set(extended) - set(reduced)),
@@ -179,7 +180,7 @@ def compare_extension(reduced: Positions, extended: Positions) -> dict[str, obje
     result.update(
         max_shift=float(shift.max()),
         median_shift=float(np.median(shift)),
-        unmoved_share=float(np.mean(shift <= UNMOVED_BELOW)),
+        kept_share=kept_in_place(reduced, extended)["kept_share"],
     )
     try:
         result["procrustes"] = float(procrustes(a, b)[2])
