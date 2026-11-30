@@ -291,6 +291,7 @@ def check(
         with tempfile.TemporaryDirectory() as tmp:
             for scenario in scenarios:
                 reduced, removed = None, None
+                reduced_runs: dict[str, tuple] = {}  # the reduced drawing per layout, shared by the modes
                 if len(full.reactions) >= MIN_REACTIONS:
                     remove = reactions_to_remove(full, scenario, fraction, seed)
                     path = write_reduced(spec.path, set(remove), Path(tmp) / scenario / spec.path.name)
@@ -302,7 +303,7 @@ def check(
                         row["error"] = "too small"
                         yield row
                     else:
-                        yield _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs)
+                        yield _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs, reduced_runs)
 
 
 def _applies(name: str, mode: str) -> bool:
@@ -320,7 +321,7 @@ def _extended(name: str, mode: str, full: Pathway, seed: int, previous: Position
     return Drawing.of(full, EXTENSIONS[(name, mode)](full, seed, start_positions(full, previous, seed), old))
 
 
-def _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs) -> dict:
+def _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs, reduced_runs) -> dict:
     if mode == "native":
         pair, seconds, error = run_in_process(NATIVE[name], (reduced, full, seed), timeout)
         row["seconds_extended"] = round(seconds, 3)
@@ -329,7 +330,9 @@ def _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs) -> dic
             return row
         first, second = pair
     else:
-        first, seconds, error = run_layout(name, reduced, seed=seed, timeout=timeout)
+        if name not in reduced_runs:
+            reduced_runs[name] = run_layout(name, reduced, seed=seed, timeout=timeout)
+        first, seconds, error = reduced_runs[name]
         row["seconds_reduced"] = round(seconds, 3)
         if error or first is None:
             row["error"] = error or "no drawing"
@@ -360,7 +363,8 @@ def start_positions(pathway: Pathway, previous: Positions, seed: int) -> Positio
     Each new node is offset from its anchor by up to ``START_OFFSET`` of the diagonal, drawn from the seed."""
     start = dict(previous)
     xs, ys = [p[0] for p in previous.values()], [p[1] for p in previous.values()]
-    radius = START_OFFSET * math.hypot(max(xs) - min(xs), max(ys) - min(ys)) if previous else 1.0
+    # a previous drawing with no extent (one node, all at one point): a unit radius, so new nodes still spread
+    radius = (START_OFFSET * math.hypot(max(xs) - min(xs), max(ys) - min(ys)) if previous else 0.0) or 1.0
     centroid = (sum(xs) / len(xs), sum(ys) / len(ys)) if previous else (0.0, 0.0)
     rng = random.Random(seed)
     g = pathway.graph

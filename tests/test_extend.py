@@ -533,3 +533,32 @@ def compare_shape(a, b):
     from layout_benchmark.extend import compare_extension
 
     return compare_extension(a, b)
+
+
+def test_start_positions_spread_new_nodes_when_the_previous_drawing_is_one_point(chain):
+    """Review (minor): a previous drawing with no extent (one node, or all at one point) gave a radius of 0, so new
+    siblings started on top of each other."""
+    from layout_benchmark.extend import start_positions
+
+    p = read_sbml(chain)
+    previous = {"S5": (3.0, 3.0)}
+    start = start_positions(p, previous, seed=0)
+    new = [n for n in p.graph if n != "S5"]
+    assert len({start[n] for n in new}) == len(new)
+
+
+def test_the_reduced_drawing_is_laid_out_once_per_layout_and_scenario(chain, monkeypatch):
+    """Review (minor): relayout, warm and pinned rows share the reduced drawing instead of laying it out again."""
+    from layout_benchmark import extend
+
+    calls = []
+    real = extend.run_layout
+
+    def counting(name, pathway, **kwargs):
+        calls.append((name, len(pathway.reactions)))
+        return real(name, pathway, **kwargs)
+
+    monkeypatch.setattr(extend, "run_layout", counting)
+    rows = list(extend.check([chain], ["networkx-spring"], modes=("relayout", "pinned"), scenarios=("tail",)))
+    assert len(rows) == 2 and not any(r["error"] for r in rows)
+    assert sorted(calls) == [("networkx-spring", 8), ("networkx-spring", 10)]  # reduced once, full once
