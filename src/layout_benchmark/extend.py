@@ -15,10 +15,15 @@ from pathlib import Path
 
 import libsbml
 import networkx as nx
+import numpy as np
+from scipy.spatial import procrustes
 
+from .drawing import Positions
 from .graph import REACTION, Pathway
+from .reproducibility import shifts
 
 SCENARIOS = ("tail", "random")
+UNMOVED_BELOW = 1e-6  # a shift (share of the diagonal) at most this: the node stayed where it was
 LINKING_MAX_REACTIONS = 4  # a species in more reactions (a cofactor: ATP, NAD) doesn't link them for ``tail``
 
 
@@ -94,3 +99,34 @@ def write_reduced(source: Path, remove: set[str], out: Path) -> Path:
     if not libsbml.writeSBMLToFile(doc, str(out)):
         raise RuntimeError(f"could not write {out}")
     return out
+
+
+def compare_extension(reduced: Positions, extended: Positions) -> dict[str, object]:
+    """How a drawing of the reduced model and its extension to the full model compare, on the drawn nodes both have
+    (``shifts``, as the reproducibility check measures them): ``max_shift`` and ``median_shift`` (fractions of the
+    larger drawing's diagonal), ``unmoved_share`` (shared nodes that moved at most ``UNMOVED_BELOW``),
+    ``procrustes`` (what remains after the best alignment: whether the shared part kept its shape, even if moved),
+    and how many drawn nodes are shared, only in the extension (``nodes_new``) or only in the reduced drawing
+    (``nodes_lost``). The shift columns are None with fewer than three shared nodes."""
+    nodes, a, b, shift = shifts(reduced, extended)
+    result: dict[str, object] = {
+        "max_shift": None,
+        "median_shift": None,
+        "unmoved_share": None,
+        "procrustes": None,
+        "nodes_compared": len(nodes),
+        "nodes_new": len(set(extended) - set(reduced)),
+        "nodes_lost": len(set(reduced) - set(extended)),
+    }
+    if shift is None:
+        return result
+    result.update(
+        max_shift=float(shift.max()),
+        median_shift=float(np.median(shift)),
+        unmoved_share=float(np.mean(shift <= UNMOVED_BELOW)),
+    )
+    try:
+        result["procrustes"] = float(procrustes(a, b)[2])
+    except ValueError:  # one drawing puts every shared node at one point
+        pass
+    return result

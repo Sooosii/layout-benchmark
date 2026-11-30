@@ -89,3 +89,40 @@ def test_reduced_sbml_keeps_no_glyph_of_a_removed_reaction(chain, tmp_path):
         for g in lay.getListOfReactionGlyphs()
     ]
     assert "r0" not in glyphs
+
+
+def test_compare_extension_counts_new_lost_and_unmoved():
+    from layout_benchmark.extend import compare_extension
+    from layout_benchmark.reproducibility import shifts
+
+    reduced = {"a": (0.0, 0.0), "b": (3.0, 0.0), "c": (0.0, 4.0), "d": (1.0, 1.0)}
+    extended = {"a": (0.0, 0.0), "b": (3.0, 0.0), "c": (3.0, 4.0), "e": (5.0, 5.0), "f": (6.0, 6.0)}
+    r = compare_extension(reduced, extended)
+    assert (r["nodes_compared"], r["nodes_new"], r["nodes_lost"]) == (3, 2, 1)
+    assert r["unmoved_share"] == pytest.approx(2 / 3)
+    assert r["max_shift"] == shifts(reduced, extended)[3].max()
+
+
+def test_compare_extension_on_clones():
+    """Drawn ids (a clone has its own) are compared, as in compare_runs."""
+    from layout_benchmark.extend import compare_extension
+
+    reduced = {"m1": (0.0, 0.0), "m1__2": (5.0, 0.0), "r1": (0.0, 5.0)}
+    extended = {"m1": (0.0, 0.0), "r1": (0.0, 5.0), "m1__2": (5.0, 0.0), "m1__3": (9.0, 9.0)}
+    r = compare_extension(reduced, extended)
+    assert (r["nodes_compared"], r["nodes_new"], r["nodes_lost"], r["unmoved_share"]) == (3, 1, 0, 1.0)
+
+
+def test_procrustes_is_zero_for_a_moved_copy():
+    from layout_benchmark.extend import compare_extension
+
+    reduced = {"a": (0.0, 0.0), "b": (3.0, 0.0), "c": (0.0, 4.0)}
+    r = compare_extension(reduced, {k: (x + 100.0, y) for k, (x, y) in reduced.items()})
+    assert r["procrustes"] == pytest.approx(0.0, abs=1e-12) and r["unmoved_share"] == 0.0
+
+
+def test_compare_extension_with_too_few_shared_nodes():
+    from layout_benchmark.extend import compare_extension
+
+    r = compare_extension({"a": (0, 0), "b": (1, 1)}, {"a": (0, 0), "b": (1, 1), "c": (2, 2)})
+    assert r["max_shift"] is None and r["unmoved_share"] is None and r["nodes_compared"] == 2
