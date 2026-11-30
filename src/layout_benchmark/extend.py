@@ -36,6 +36,7 @@ SCENARIOS = ("tail", "random")
 # relayout: the full model again, same seed; native: the tool's own way to extend; warm: the library starts from the
 # reduced drawing; pinned: the library keeps the reduced drawing's nodes where they are
 MODES = ("relayout", "native", "warm", "pinned")
+DEFAULT_MODES = ("relayout", "native")  # warm and pinned on request
 MIN_REACTIONS = 5  # smaller models are too small to remove a share of
 # the tools with a way of their own to extend a map: (reduced, full, seed) -> (reduced drawing, extended drawing)
 NATIVE = {"small-pathway-layout": small_pathway_layout_extended, "open-meta-maps": open_meta_maps_extended}
@@ -272,7 +273,7 @@ def check(
     names: dict[Path, str] | None = None,
     fraction: float = 0.2,
     scenarios: tuple[str, ...] = SCENARIOS,
-    modes: tuple[str, ...] = MODES,
+    modes: tuple[str, ...] = DEFAULT_MODES,
 ) -> Iterator[dict]:
     """One row (``COLUMNS``) per model, layout, scenario and mode: the reduced model (``reactions_to_remove``) laid
     out, then the full one (``relayout``: laid out again with the same seed, every layout; ``native``: the tool's own
