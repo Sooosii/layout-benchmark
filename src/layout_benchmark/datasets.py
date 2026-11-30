@@ -48,32 +48,67 @@ def get(url: str) -> bytes:
         raise OSError(f"{url}: {error}{hint}") from error
 
 
-def fetch(manifest: str | Path, data: str | Path = "data", refresh: bool = False) -> list[ModelSpec]:
-    """Download every remote model of a manifest, with its reference and companions, into ``data`` (files already
-    there are kept; ``refresh``: GitHub refs and globs resolved again and everything downloaded again). Escher maps
-    of ``convert: escher`` sets become a model and its reference (``escher_to_sbml``). Writes the lock file (the
-    commits and the expanded globs). Returns the models."""
+def expected_files(spec: ModelSpec) -> dict[Path, str]:
+    """The cached files a remote model needs, with the URL each comes from (an Escher map converted to a model and
+    its reference: both from the map's URL)."""
+    files = spec.downloads()
+    if spec.convert and spec.url:
+        files[spec.path] = spec.url
+        files[spec.reference] = spec.url
+    return files
+
+
+def _key(path: Path, data: Path) -> str:
+    """A cached file's name in the lock file: relative to the data folder."""
+    try:
+        return str(Path(path).relative_to(data))
+    except ValueError:
+        return str(path)
+
+
+def stale(specs: list[ModelSpec], data: str | Path = "data") -> list[Path]:
+    """The cached files that are missing, or that weren't downloaded from the URL the manifest now gives (a model's
+    source changed, or the file predates the lock file's record of sources): `fetch` downloads them again."""
     data = Path(data)
-    lock = {"commits": {}, "globs": {}} if refresh else read_lock(data)
+    recorded = read_lock(data)["files"]
+    return [
+        path
+        for spec in specs
+        for path, url in expected_files(spec).items()
+        if not path.exists() or recorded.get(_key(path, data)) != url
+    ]
+
+
+def fetch(manifest: str | Path, data: str | Path = "data", refresh: bool = False) -> list[ModelSpec]:
+    """Download every remote model of a manifest, with its reference and companions, into ``data``. A file already
+    there is kept if it came from the URL the manifest gives now (recorded in the lock file), else downloaded again;
+    ``refresh``: GitHub refs and globs resolved again and everything downloaded again. Escher maps of ``convert:
+    escher`` sets become a model and its reference (``escher_to_sbml``). Writes the lock file (the commits, the
+    expanded globs and each file's source). Returns the models."""
+    data = Path(data)
+    lock = {"commits": {}, "globs": {}, "files": {}} if refresh else read_lock(data)
     _, specs = load(manifest, data, lock=lock, online=True)
+    renew = set() if refresh else set(stale(specs, data))
     jobs = {}
     for spec in specs:
-        for path, url in spec.downloads().items():
-            if refresh or not path.exists():
+        for path, url in spec.downloads().items():  # converted Escher maps: only their companions here
+            if refresh or path in renew:
                 jobs[path] = url
 
     def download(item):
         path, url = item
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(get(url))
+        lock["files"][_key(path, data)] = url
 
     def convert(spec):
-        if refresh or not spec.path.exists() or not spec.reference.exists():
+        if refresh or spec.path in renew or spec.reference in renew:
             title = urllib.parse.unquote(spec.url.rsplit("/", 1)[-1]).rsplit(".", 1)[0].strip()  # the map's file name
             sbml, reference = escher_to_sbml(json.loads(get(spec.url)), title)
             spec.path.parent.mkdir(parents=True, exist_ok=True)
             spec.path.write_text(sbml)
             spec.reference.write_text(json.dumps(reference))
+            lock["files"][_key(spec.path, data)] = lock["files"][_key(spec.reference, data)] = spec.url
 
     with ThreadPoolExecutor(16) as pool:
         list(pool.map(download, jobs.items()))

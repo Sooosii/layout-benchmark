@@ -136,8 +136,8 @@ def spec_for(path: Path) -> ModelSpec:
 
 def model_pathway(spec: ModelSpec, name: str):
     """A model's pathway as the benchmark lays it out: its SBML, with the SBGN classes and labels of its reference
-    map where that is an SBGN map (the gallery SBML has no SBO terms, encoded names). The node sizes depend on the
-    classes and labels, and some layouts on the node sizes."""
+    map where that is an SBGN map (an SBML without SBO terms or with encoded names, as the gallery's old exports).
+    The node sizes depend on the classes and labels, and some layouts on the node sizes."""
     pathway = read_sbml(spec.path, name=name)
     if spec.reference and spec.reference_kind == "sbgn":
         apply_gallery_classes(pathway, spec.reference)

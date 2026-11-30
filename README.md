@@ -10,7 +10,7 @@ a pathway map needs, and its similarity to the reference. Report: <https://elixi
 (per model the pictures and a table of scores; a summary page with each layout's median rank per metric, and the median
 of project 22's pathway layout scorer's combined score).
 
-> Status: 39 layouts on 48 models in 6 sets, all scored, each drawing checked for reproducibility (the same seed
+> Status: 39 layouts on 47 models in 6 sets, all scored, each drawing checked for reproducibility (the same seed
 > twice: `layout-benchmark reproducibility`, and across seeds: `--seeds`), with the pathway layout scorer's combined
 > score. Planned: SBML Layout + Render output per layout, cofactor clones and a split by pathway.
 
@@ -20,7 +20,7 @@ All inputs are listed, with where they come from, in [`benchmark.yaml`](benchmar
 
 | Set | Models | Size (species, reactions) | Reference layout | Source, licence |
 |---|---|---|---|---|
-| metabolismregulation gallery | 22 | 10–58, 2–26 | the gallery's hand-drawn SBGN-ML map | [metabolismregulation.github.io](https://metabolismregulation.github.io/gallery/), CC BY 4.0 |
+| metabolismregulation gallery | 21 | 10–58, 2–26 | the hand-drawn map, as the SBML Layout of the gallery's official SBML download (the same layout as its SBGN-ML map) | [metabolismregulation.github.io](https://metabolismregulation.github.io/gallery/), CC BY 4.0 |
 | Inborn metabolic disorders (IMD maps) | 11 | 15–54, 5–22 | the Escher map itself | Jadzia Murphy's Escher maps drawn on Recon3D for the [VMH](https://vmh.life/maps), via the project's `data_shared`; shown with permission, not for reuse. Only maps already online in the VMH: amino acid metabolism, glycolysis, pentose metabolism, pyruvate metabolism and the Krebs cycle; the others are unpublished |
 | Stress Knowledge Map (PSS) | 2 (JA, SA pathways) | 117–193, 82–159 | – | [skm.nib.si](https://skm.nib.si), CC BY-NC 4.0 |
 | BRENDA pathways | 8 | 13–102, 5–103 | the pathway on BRENDA's pathway map | project's `data_shared`; map: BRENDA, CC BY 4.0 |
@@ -31,7 +31,8 @@ All inputs are listed, with where they come from, in [`benchmark.yaml`](benchmar
 large for most layouts (hours per layout, mostly timeouts): Human2, the whole PSS and CKN.
 
 How the references are read:
-- gallery: SBGN-ML glyphs matched to the SBML ids (the map also gives the species' SBGN classes and labels);
+- gallery: the official SBML download carries the map's own layout (SBML Layout, matched by id) and the species'
+  SBO terms (their SBGN classes); its names are the labels;
 - IMD maps: they come without SBML, so the model is made from each map (its reactions with all their metabolites
   and stoichiometry; compartments from the metabolite ids), and the map is the reference;
 - BRENDA pathways: read from [ecmapper](https://github.com/elixir2026-project22/ecmapper)'s export of BRENDA's map
@@ -240,8 +241,9 @@ companion files, a page to link, credit, licence and description; sets of Escher
 `src/layout_benchmark/manifest.py`.
 
 `fetch` downloads every model into `data/<set>/<model>` (`--data` for another folder) and writes
-`data/manifest.lock.json`: the commit of each GitHub ref and the files each glob matched, so the files and the
-report's links are pinned to that commit, and the other commands need no network. `fetch --refresh` updates
+`data/manifest.lock.json`: the commit of each GitHub ref, the files each glob matched and the URL each cached file
+came from, so the files and the report's links are pinned to that commit, and the other commands need no network.
+When a model's source changes in the manifest, `fetch` downloads it again; until then `run` refuses it. `fetch --refresh` updates
 everything. data_shared is private: fetching from it needs a GitHub token (`GITHUB_TOKEN`, or the GitHub CLI's,
 `gh auth login`). The gallery's entries are written by `scripts/gallery_manifest.py` (run it again when the
 gallery changes). Models given as plain files are grouped by their folder, with a `<model>.sbgn` or

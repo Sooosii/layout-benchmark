@@ -84,6 +84,7 @@ def list_layouts():
 def run(models, layouts, out, seed, timeout, metrics, append, only, data):
     """Lay out SBML MODELS: a benchmark manifest (.yaml: sets, models, references, credits; fetched first with
     `fetch`), or SBML files (a <model>.sbgn or <model>.escher.json next to a model is its reference layout)."""
+    from .datasets import stale
     from .layouts import LAYOUTS
     from .manifest import load
     from .runner import run as run_all
@@ -99,8 +100,11 @@ def run(models, layouts, out, seed, timeout, metrics, append, only, data):
             specs = [s for s in specs if s.name in wanted]
             if missing := wanted - {s.name for s in specs}:
                 raise click.UsageError(f"not in the manifest: {', '.join(sorted(missing))}")
-        if absent := [str(s.path) for s in specs if not s.path.exists()]:
-            raise click.UsageError(f"not fetched: {absent[0]} ({len(absent)} files); run `fetch {models[0]}`")
+        if absent := stale(specs, data):
+            raise click.UsageError(
+                f"not fetched, or fetched from another source: {absent[0]} ({len(absent)} files); "
+                f"run `fetch {models[0]}`"
+            )
     else:
         specs = list(models)
     path = run_all(specs, names, out, seed, timeout, metrics, append, sets)
@@ -410,6 +414,7 @@ def reproducibility(models, layouts, out, seed, timeout, only, data, against, se
     drawing depends on its seed, one row per model, layout and seed after the first."""
     import csv
 
+    from .datasets import stale
     from .layouts import LAYOUTS
     from .manifest import load, model_names
     from .reproducibility import COLUMNS, SEED_COLUMNS, across_seeds, check
@@ -437,8 +442,11 @@ def reproducibility(models, layouts, out, seed, timeout, only, data, against, se
             specs = [s for s in specs if s.name in wanted]
             if missing := wanted - {s.name for s in specs}:
                 raise click.UsageError(f"not in the manifest: {', '.join(sorted(missing))}")
-        if absent := [str(s.path) for s in specs if not s.path.exists()]:
-            raise click.UsageError(f"not fetched: {absent[0]} ({len(absent)} files); run `fetch {models[0]}`")
+        if absent := stale(specs, data):
+            raise click.UsageError(
+                f"not fetched, or fetched from another source: {absent[0]} ({len(absent)} files); "
+                f"run `fetch {models[0]}`"
+            )
         items = specs
         unnamed = model_names([s.path for s in specs if not s.name])
         names = {s.path: s.name or unnamed[s.path] for s in specs}  # as `run` names them
