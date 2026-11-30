@@ -315,32 +315,50 @@ def rules_layout(pathway: Pathway, seed: int) -> Drawing:
         return _escher_file(pathway, Path(tmp) / "model.escher.json", result)
 
 
-def open_meta_maps(pathway: Pathway, seed: int) -> Drawing:
+def open_meta_maps(pathway: Pathway, seed: int, out: Path | None = None, previous: Path | None = None) -> Drawing:
     """Open Meta Maps Composer (``project.py compose``): Atlas match + Bézier completion, written as an Escher map.
 
     Clone or symlink under ``.tools/Open-Meta-Maps``. The pipeline pins ``PYTHONHASHSEED=0`` in its job process;
     ``seed`` still fixes the parent tool env via ``_tool_env``. Needs the Atlas DB, Node layout backend and libavoid
-    routers (see Open-Meta-Maps README / ``project.py setup``)."""
+    routers (see Open-Meta-Maps README / ``project.py setup``). ``out``: the output folder, kept for a later run
+    (default: a temporary one); ``previous``: a previous result JSON to build on (its ``--previous``, issue #18)."""
+    if out is None:
+        with tempfile.TemporaryDirectory() as tmp:
+            return open_meta_maps(pathway, seed, Path(tmp), previous)
     python = _python("Open-Meta-Maps")
     tool = TOOLS_DIR / "Open-Meta-Maps"
     if pathway.source is None:
         raise RuntimeError("open-meta-maps needs the SBML file")
     model = str(Path(pathway.source).resolve())
+    args = [str(python), "project.py", "compose", "--gem", model, "--out", str(out), "--source-paths"]
+    result = subprocess.run(
+        [*args, *(["--previous", str(previous)] if previous else [])],
+        cwd=tool,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=_tool_env(seed),
+    )
+    drawing = _escher_file(pathway, _omm_result(out), result)
+    provenance = out / "reaction_provenance.json"
+    if provenance.exists():
+        drawing.info.update(map_reuse(json.loads(provenance.read_text())))
+    return drawing
+
+
+def _omm_result(out: Path) -> Path:
+    maps = sorted(out.glob("OpenMetaMaps_*_result.json"))
+    return maps[0] if maps else out / "OpenMetaMaps_result.json"
+
+
+def open_meta_maps_extended(reduced: Pathway, full: Pathway, seed: int) -> tuple[Drawing, Drawing]:
+    """Open Meta Maps' own way to build on a map (issue #18): the reduced model composed, then the full model with
+    ``--previous`` the first result JSON (matched nodes pinned, new reactions grafted). Returns (reduced drawing,
+    extended drawing)."""
     with tempfile.TemporaryDirectory() as tmp:
-        result = subprocess.run(
-            [str(python), "project.py", "compose", "--gem", model, "--out", tmp, "--source-paths"],
-            cwd=tool,
-            capture_output=True,
-            text=True,
-            check=False,
-            env=_tool_env(seed),
-        )
-        maps = sorted(Path(tmp).glob("OpenMetaMaps_*_result.json"))
-        drawing = _escher_file(pathway, maps[0] if maps else Path(tmp) / "OpenMetaMaps_result.json", result)
-        provenance = Path(tmp) / "reaction_provenance.json"
-        if provenance.exists():
-            drawing.info.update(map_reuse(json.loads(provenance.read_text())))
-        return drawing
+        first = open_meta_maps(reduced, seed, Path(tmp) / "reduced")
+        second = open_meta_maps(full, seed, Path(tmp) / "full", previous=_omm_result(Path(tmp) / "reduced"))
+    return first, second
 
 
 def map_reuse(provenance: list[dict]) -> dict[str, object]:

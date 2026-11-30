@@ -23,7 +23,7 @@ import numpy as np
 from scipy.spatial import procrustes
 
 from .drawing import Drawing, Positions
-from .external import small_pathway_layout_extended
+from .external import open_meta_maps_extended, small_pathway_layout_extended
 from .graph import REACTION, Pathway
 from .manifest import ModelSpec
 from .metrics import kept_in_place
@@ -35,7 +35,7 @@ SCENARIOS = ("tail", "random")
 MODES = ("relayout", "native")  # relayout: the full model again, same seed; native: the tool's own way to extend
 MIN_REACTIONS = 5  # smaller models are too small to remove a share of
 # the tools with a way of their own to extend a map: (reduced, full, seed) -> (reduced drawing, extended drawing)
-NATIVE = {"small-pathway-layout": small_pathway_layout_extended}
+NATIVE = {"small-pathway-layout": small_pathway_layout_extended, "open-meta-maps": open_meta_maps_extended}
 COLUMNS = [
     "model",
     "layout",

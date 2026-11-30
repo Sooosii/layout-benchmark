@@ -1,5 +1,7 @@
 """The extension check (issue #18): reduced models, extending them, and how far the shared nodes move."""
 
+from pathlib import Path
+
 import libsbml
 import pytest
 
@@ -257,3 +259,34 @@ def test_tail_does_not_link_through_listed_cofactors(tmp_path):
     links = _reaction_graph(p, sorted(p.reactions))
     assert not links.has_edge("r0", "r5")
     assert links.has_edge("r0", "r1")
+
+
+def test_open_meta_maps_extends_with_its_previous_result(chain, tmp_path, monkeypatch):
+    """Issue #18 (Carissa): Open Meta Maps has a --previous mode too; the full model's run gets the reduced run's
+    result JSON."""
+    import subprocess
+
+    from layout_benchmark import external
+    from layout_benchmark.drawing import Drawing
+    from layout_benchmark.extend import NATIVE
+
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        out = Path(args[args.index("--out") + 1])
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"OpenMetaMaps_{Path(args[args.index('--gem') + 1]).stem}_result.json").write_text("{}")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(external, "_python", lambda name: Path("/usr/bin/python3"))
+    monkeypatch.setattr(external.subprocess, "run", fake_run)
+    monkeypatch.setattr(external, "_escher_file", lambda pathway, path, result: Drawing.__new__(Drawing))
+    p = read_sbml(chain)
+    assert NATIVE["open-meta-maps"] is external.open_meta_maps_extended
+    external.open_meta_maps_extended(p, p, 0)
+    first, second = calls
+    assert "--previous" not in first
+    first_result = Path(first[first.index("--out") + 1]) / "OpenMetaMaps_chain_result.json"
+    assert second[second.index("--previous") + 1] == str(first_result)
+    assert first[first.index("--out") + 1] != second[second.index("--out") + 1]

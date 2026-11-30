@@ -47,11 +47,14 @@ with changes (layouts, options, output).
   (`runner.model_pathway`: models with an SBGN reference get its SBGN classes and labels, which set node sizes). Two runs, not one
   drawing, so it is not in `metrics.METRICS`.
 - `extend.py`: building on a previous layout (#18): a reduced model (`reactions_to_remove`: `tail`, a connected piece
-  at one end, over reactions sharing a species in at most 4 reactions; `random`; `write_reduced`: the SBML without
-  them, Layout package off), laid out, then extended (`relayout`: the full model again, same seed; `native`: `NATIVE`,
-  small-pathway-layout's `--previous` via `external.small_pathway_layout_extended`), compared with
-  `compare_extension` (the shifts are `reproducibility.shifts`, shared with `compare_runs`). The `extend` command
-  writes its own table (`COLUMNS`); runs go through `runner.run_in_process`. Not in the report yet.
+  at one end, over reactions sharing a species in at most 4 reactions and not on the cofactor list,
+  `rules.is_cofactor`; `random`; `write_reduced`: the SBML without them, flux objectives and group members pointing
+  at them dropped, Layout package off, a companion `<stem>.json` copied for ecmapper), laid out, then extended
+  (`relayout`: the full model again, same seed; `native`: `NATIVE`, the `--previous` of small-pathway-layout and of
+  Open Meta Maps via `external.*_extended`), compared with `compare_extension` (the shifts are
+  `reproducibility.shifts`, shared with `compare_runs`; `kept_share` is `metrics.kept_in_place` without alignment).
+  The `extend` command writes its own table (`COLUMNS`); runs go through `runner.run_in_process`. Not in the report
+  yet; `warm`/`pinned` (agreed in #18) come next.
 - `datasets.py`: `fetch` (downloads a manifest's files, GitHub with a token for private repositories) and
   `escher_to_sbml` (models from Escher maps that come without one: the IMD maps).
 - `scripts/gallery_manifest.py`: writes the gallery's entries of `benchmark.yaml` (one-off, run when it changes).
@@ -232,7 +235,7 @@ time), check the report, and publish only on the user's go-ahead.
   modifiers, protons, exchange reactions and pseudo-reactions (biomass: small drains, not read) not drawn; species
   merged by name or annotation (`--no-name-match` would keep the name part off). Deterministic (seed ignored). Its
   Escher map keeps the SBML ids (since its c3f77d8; before, most metabolites didn't match the model). Not used: its
-  `--previous` (extend an existing map, issue #18) and `--notation sbgn`. Don't take models from its `examples/`
+  `--previous` outside `extend` (where it is the native mode, #18) and `--notation sbgn`. Don't take models from its `examples/`
   (an IMD map not cleared for publishing, PSS data).
 - Open Meta Maps (`open-meta-maps`) runs `project.py compose --gem … --out … --source-paths` under
   `.tools/Open-Meta-Maps` and reads the Escher JSON. Needs Atlas DB / Node / libavoid (`project.py setup`). Coverage
