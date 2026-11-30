@@ -204,7 +204,7 @@ def _source_path(source: str) -> PurePosixPath:
 def read_lock(data: Path) -> dict:
     path = data / LOCK
     lock = json.loads(path.read_text()) if path.exists() else {}
-    return {"commits": lock.get("commits", {}), "globs": lock.get("globs", {})}
+    return {"commits": lock.get("commits", {}), "globs": lock.get("globs", {}), "files": lock.get("files", {})}
 
 
 def load(

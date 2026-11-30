@@ -44,7 +44,7 @@ with changes (layouts, options, output).
   `check`: one row per model and layout; `across_seeds`: each layout once per seed, compared with the first seed's
   drawing, `SEED_COLUMNS`); the `reproducibility` command writes its own table (`--seeds` for the second). `--against OUT`: a
   run's saved drawings are the first runs (one more run each). Models are read as `run` reads them
-  (`runner.model_pathway`: gallery models with their SBGN classes and labels, which set node sizes). Two runs, not one
+  (`runner.model_pathway`: models with an SBGN reference get its SBGN classes and labels, which set node sizes). Two runs, not one
   drawing, so it is not in `metrics.METRICS`.
 - `datasets.py`: `fetch` (downloads a manifest's files, GitHub with a token for private repositories) and
   `escher_to_sbml` (models from Escher maps that come without one: the IMD maps).
@@ -60,7 +60,9 @@ with changes (layouts, options, output).
 - Graphviz from the system (`pygraphviz`). Distribution builds may lack GTS: the force-directed programs use
   `overlap=scale`, and sfdp prints "not built with triangulation library" but still returns a layout.
 - Data: `uv run layout-benchmark fetch benchmark.yaml` caches every model in `data/<set>/` and writes
-  `data/manifest.lock.json` (commits, expanded globs); after that no command needs the network. data_shared is
+  `data/manifest.lock.json` (commits, expanded globs, each cached file's source URL: a changed source is
+  downloaded again, and `run`/`reproducibility` refuse a stale cache, `datasets.stale`); after that no command
+  needs the network. data_shared is
   private: `fetch` uses `GITHUB_TOKEN` or `gh auth token`.
 - The full cycle:
   1. `uv run layout-benchmark run benchmark.yaml -o results/all` (hours on the big models). For part of a run:
@@ -155,9 +157,9 @@ time), check the report, and publish only on the user's go-ahead.
   (`*-compartments`) and SBMLNetwork (its compartment glyphs). Never derived by us. The Escher tools draw none.
 - **The manifest is the one place for inputs**: where each model comes from, its reference, links (shown in the
   report, GitHub files at their commit) and credits. No side files, no links derived from local checkouts.
-- **References are data, not runs**: `render` rebuilds them from their files. Gallery SBGN maps are matched by their
+- **References are data, not runs**: `render` rebuilds them from their files. SBGN maps are matched by the gallery's old
   id scheme (`s_n0` is glyph `n0`), else by name (MINERVA exports); `reference: layout` in the manifest uses a
-  model's own SBML Layout (the Reactome pathway); `"{stem}.escher.json"` an Escher map (the IMD maps, whose model
+  model's own SBML Layout (the gallery's official SBML downloads since #32, the Reactome pathway); `"{stem}.escher.json"` an Escher map (the IMD maps, whose model
   is made from the map itself); `reference_kind: brenda-map` the BRENDA pathways' place on BRENDA's map
   (`brenda_map_drawing`, from ecmapper's `BRENDAmap/BRENDA_map_reactions.json`, one file for the set: the subsystem
   sharing the most BRENDA reaction ids; reactions by id then EC, metabolites by `_name_key`, then the one left
@@ -231,9 +233,9 @@ time), check the report, and publish only on the user's go-ahead.
 - The compound layouts (`*-compartments`, iVis-at-Bilkent) expect every node in a compartment; reactions (which
   SBML doesn't put in compartments, except an optional Level 3 attribute) get the compartment of their reactants
   and products (`graph.reaction_compartment`; the `reactions` option of `_cytoscape`), transports none.
-- graphviz-fdp is not reproducible with a fixed seed (issue #4): on the gallery models, about half of those above 20
-  nodes come out as a different drawing on a second run, which ones changing from run to run. sfdp is
-  reproducible only as the first layout in a process (so through `run_layout`).
+- Graphviz runs in a clean Python process (#21): through pygraphviz in a process that had read an SBML model,
+  fdp gave a different drawing for the same seed from one process to the next (issue #4). sfdp is reproducible
+  only as the first layout in a process.
 - `js/layout.mjs` must exit after writing its output: cola and ELK leave timers or workers that keep Node alive.
 - `js/graph.mjs` runs graphology's ForceAtlas2 (+ noverlap) and Reagraph's `layoutProvider` headless (importing
   `reagraph` pulls in React and three.js, which load in Node without a display). Reagraph lays out with node radius

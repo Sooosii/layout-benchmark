@@ -477,6 +477,34 @@ def test_manifest_escher_reference(tmp_path):
     assert spec.reference.name == "a.escher.json" and spec.reference_kind == "escher"
 
 
+def test_fetch_downloads_again_when_a_source_changes(tmp_path):
+    """A cached file is kept only if it came from the URL the manifest gives now (recorded in the lock file); a
+    changed source is downloaded again, and before that `stale` lists the file (run and reproducibility refuse it)."""
+    from layout_benchmark.datasets import fetch, stale
+    from layout_benchmark.manifest import load
+
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    make_sbml(remote / "old.xml", [("r_old", ["S"], ["P"], [])])
+    make_sbml(remote / "new.xml", [("r_new", ["S"], ["P"], [])])
+    manifest, data = tmp_path / "benchmark.yaml", tmp_path / "data"
+
+    def point_to(name):
+        manifest.write_text(
+            f"sets:\n  - name: Set\n    models:\n      - name: m\n        url: {(remote / name).as_uri()}\n"
+        )
+
+    point_to("old.xml")
+    (spec,) = fetch(manifest, data)
+    assert list(read_sbml(spec.path).reactions) == ["r_old"]
+    assert stale(load(manifest, data)[1], data) == []
+    point_to("new.xml")  # same model name, so the same cached file
+    assert stale(load(manifest, data, online=True)[1], data) == [spec.path]
+    (spec,) = fetch(manifest, data)
+    assert list(read_sbml(spec.path).reactions) == ["r_new"]
+    assert stale(load(manifest, data)[1], data) == []
+
+
 def test_fetch_caches_per_set(tmp_path):
     """Remote models are cached as <data>/<set>/<name><suffix>, with their reference (a pattern next to the source)
     and companions; Escher maps of a `convert: escher` set become a model and its reference; links and credits come
