@@ -419,3 +419,41 @@ def test_networkx_spring_pinned_keeps_every_given_node(tmp_path):
     assert set(pos) == set(p.graph) and all(pos[n] == given[n] for n in given)
     default = {n: (float(x), float(y)) for n, (x, y) in nx.spring_layout(p.undirected(), seed=0).items()}
     assert LAYOUTS["networkx-spring"](p, 0) == default
+
+
+def _spaced(pathway):
+    """Two thirds of the nodes at realistic spacing for Graphviz (points; boxes are 60 x 24)."""
+    return {n: (100.0 * x, 50.0 * y) for n, (x, y) in _given(pathway).items()}
+
+
+def test_graphviz_default_payload_is_unchanged(tmp_path):
+    from layout_benchmark.layouts import _graphviz_graph
+
+    graph, _ = _graphviz_graph("neato", _chain(tmp_path), 0)
+    assert "inputscale" not in graph["graph"] and all(len(n) == 3 for n in graph["nodes"])
+
+
+def test_graphviz_payload_carries_previous_positions(tmp_path):
+    from layout_benchmark.layouts import _graphviz_graph
+
+    p = _chain(tmp_path)
+    given = _spaced(p)
+    for pin, mark in ((False, ""), (True, "!")):
+        graph, ids = _graphviz_graph("neato", p, 0, previous=given, pin=pin)
+        assert graph["graph"]["inputscale"] == "72"
+        by_id = {n[0]: n for n in graph["nodes"]}
+        for n, (x, y) in given.items():
+            assert by_id[ids[n]][3] == f"{x},{y}{mark}"
+        assert all(len(by_id[ids[n]]) == 3 for n in p.graph if n not in given)
+
+
+def test_graphviz_neato_pinned_keeps_the_given_shape(tmp_path):
+    """neato pins the given nodes but moves its whole output (it translates it to its own origin)."""
+    from layout_benchmark.extend import compare_extension
+    from layout_benchmark.layouts import LAYOUTS
+
+    p = _chain(tmp_path)
+    given = _spaced(p)
+    pos = LAYOUTS["graphviz-neato"](p, 0, previous=given, pin=True)
+    r = compare_extension(given, {n: pos[n] for n in given})
+    assert r["procrustes"] < 1e-9 and r["kept_share_aligned"] == 1.0
