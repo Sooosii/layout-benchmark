@@ -89,6 +89,11 @@ are kept. Known limits:
   [#21](https://github.com/elixir2026-project22/layout-benchmark/pull/21).)
 - MetaCarto has no seed of its own, but its map depends on the order of Python's sets, which changes from process to
   process: the tools' Python runs with `PYTHONHASHSEED` set to the run's seed, so that a seed gives one map.
+- ELK (the `cytoscape-elk-*` layouts) has its own random generator: the run's seed is passed to it as
+  `elk.randomSeed` = seed + 1, because ELK takes 0 as "a seed from the system clock" (a different drawing on every
+  run). So the default seed 0 is ELK's seed 1 (ELK's own default, the drawings made before the seed was passed on),
+  and seed n is n + 1. ELK's force, layered and stress layouts use the seed (before, all three were seed-independent
+  only because every run had ELK's seed 1); mrtree ignores it.
 
 ## Metrics
 

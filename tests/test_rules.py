@@ -165,3 +165,46 @@ def test_all_metrics_has_the_rules(tiny_sbml):
     m = all_metrics(Drawing.of(p, pos), p, layout="graphviz-dot")
     assert {k for k in m if k.startswith("rule_")} >= {"rule_cycles_closed", "rule_crossings_per_line", "rule_aspect"}
     assert m["rule_cycles"] == 1
+
+
+def test_cycles_do_not_depend_on_the_order_networkx_finds_them(tmp_path, monkeypatch):
+    """networkx's cycle order depends on Python's hash seed, and the picking takes the first of equal candidates, so
+    the cycles are put in one form and order first (R-HSA-77289 with MetaCarto gave 21 or 22 main cycles by seed).
+    Three rings of four in a chain, A-B-C (A and B share a metabolite, B and C another), all equally long and none a
+    closed loop: taking B first leaves one main cycle, taking A or C first two."""
+    import random
+
+    import networkx as nx
+
+    from layout_benchmark import rules
+
+    def ring(prefix, names):
+        return [(f"{prefix}{i}", [names[i]], [names[(i + 1) % 4]], []) for i in range(4)]
+
+    reactions = (
+        ring("a", ["A0", "A1", "A2", "X"]) + ring("b", ["X", "B1", "Y", "B3"]) + ring("c", ["Y", "C1", "C2", "C3"])
+    )
+    p = read_sbml(make_sbml(tmp_path / "chain.xml", reactions))
+    drawing = Drawing.of(p, {n: (float(i), float(i % 7)) for i, n in enumerate(sorted(p.graph))})
+    monkeypatch.setattr(rules, "closed_loop", lambda pos, cycle, step: (False, float("nan")))  # all tie
+    original = nx.simple_cycles
+    results = set()
+    for seed in range(8):
+        rng = random.Random(seed)
+
+        def shuffled(graph, length_bound=None, rng=rng):
+            found = [list(c) for c in original(graph, length_bound=length_bound)]
+            rng.shuffle(found)
+            out = []
+            for c in found:  # another rotation and direction of each
+                k = rng.randrange(len(c))
+                c = c[k:] + c[:k]
+                out.append(c[::-1] if rng.random() < 0.5 else c)
+            return iter(out)
+
+        monkeypatch.setattr(rules.nx, "simple_cycles", shuffled)
+        results.add(cycles(drawing)["rule_cycles"])
+    assert len(results) == 1
+    # from the smallest node, in the direction whose second node is the smaller
+    assert rules._canonical(["c", "a", "d", "b"]) == ("a", "c", "b", "d")
+    assert rules._canonical(["b", "d", "a", "c"]) == ("a", "c", "b", "d")

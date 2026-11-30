@@ -72,7 +72,9 @@ with changes (layouts, options, output).
      the saved positions in seconds, without rerunning layouts.
      `uv run layout-benchmark score results/all --manifest benchmark.yaml`: the metrics, from the saved drawings,
      into `results.csv` (`--only`, `--layouts` for part; `--jobs N` drawings at once; each drawing in its own
-     process with `--timeout`, 600 s; failures in `metrics_error`).
+     process with `--timeout`, 600 s; failures in `metrics_error`). Each gdMetriX metric is computed on its own:
+     one that fails is left empty and named in `metrics_error`, the drawing keeps the others (#50; homogeneity is
+     empty for nodes on one line).
   3. `uv run layout-benchmark publish results/all results/site --name all`: a copy without local paths.
   4. Publish: `results/site` copied over a worktree of the `gh-pages` branch and committed as a normal commit (a
      force-push that would replace the branch's history is refused); only on the user's go-ahead.
@@ -184,7 +186,8 @@ time), check the report, and publish only on the user's go-ahead.
     overall), written from the definitions of the scorer's `core.js` and `svg_layout_metrics.py` (no code copied:
     neither has a licence). Where they differ: the shared definition; else the one measuring the layout itself (not
     the file format, not what else a tool draws, not a computing limit); else core.js's. So: lines
-    through species only (not reactions); cycles without cofactors (scorer's names) and Escher secondary nodes;
+    through species only (not reactions); cycles without cofactors (scorer's names) and Escher secondary nodes,
+    put in one form and order before picking (networkx's order depends on the hash seed, ties went to the first);
     aspect/density on the drawn nodes' extent (no compartment boxes); bends = turns over 25 degrees. Each `how`
     says which. "Line through a node" uses the exact shape (`THROUGH_SHRINK` 0; the tools shrink by 2 px). Labels:
     not applicable (our renderer). Checked against core.js on the IMD Escher maps: through-nodes, cofactor hubs,
@@ -228,6 +231,11 @@ time), check the report, and publish only on the user's go-ahead.
   order of Python's sets (e_coli_core: a different map in every process without it, the same map with it; another
   seed, another map). graphology's random start takes `rng` explicitly (`js/graph.mjs`): its default is the
   `Math.random` found at import, before the seeded one replaces it.
+- ELK doesn't use `Math.random` either (its own generator, option `elk.randomSeed`, default 1): `js/layout.mjs` passes
+  the run's seed as **seed + 1** (negative seeds as they are), because ELK takes 0 as "seed from the system clock"
+  (not reproducible). Default seed 0 = ELK seed 1 = the drawings from before (Soroush found it in #22: every run used
+  seed 1). Force, layered and stress use the seed (so across seeds they now differ), mrtree doesn't. Don't pass the
+  seed unchanged and don't make 0 reach ELK.
 - sbml2map fails on variable stoichiometry (the PSS models). MetaCarto needs flux bounds for pFBA and falls back
   to `--no-fba`.
 - The compound layouts (`*-compartments`, iVis-at-Bilkent) expect every node in a compartment; reactions (which
