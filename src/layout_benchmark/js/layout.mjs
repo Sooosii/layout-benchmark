@@ -49,11 +49,20 @@ const input = JSON.parse(await new Promise((resolve) => {
   process.stdin.on("end", () => resolve(data));
 }));
 
-seedRandom(input.seed ?? 0);
-const options = OPTIONS[input.algorithm];
+const seed = input.seed ?? 0;
+seedRandom(seed);
+let options = OPTIONS[input.algorithm];
 if (!options) {
   console.error(`unknown algorithm ${input.algorithm}`);
   process.exit(2);
+}
+// ELK doesn't use Math.random: it has its own generator, seeded by its option elk.randomSeed (default 1). Without the
+// option every run used ELK's seed 1, whatever the run's seed. ELK takes 0 as "a seed from the system clock" (a
+// different drawing every time), so the run's seed is passed as seed + 1: the default seed 0 gives ELK's seed 1 (the
+// drawings made before the option was set), seed n gives n + 1. A negative seed is nonzero and passed as it is.
+// (force, layered and stress use it; mrtree ignores it. Checked: seed 0 gives the same drawings as before for all four.)
+if (options.name === "elk") {
+  options = { ...options, elk: { ...options.elk, "elk.randomSeed": seed >= 0 ? seed + 1 : seed } };
 }
 
 const elements = [];

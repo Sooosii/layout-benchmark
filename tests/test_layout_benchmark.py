@@ -944,3 +944,24 @@ def test_knn_preservation_with_a_kd_tree_equals_the_dense_count():
     expected = float(np.mean([len(x & y) / k for x, y in zip(dense(a), dense(b))]))
     m = reference_similarity(dict(zip(names, map(tuple, a))), dict(zip(names, map(tuple, b))), k=k)
     assert m["knn_preservation"] == pytest.approx(expected)
+
+
+def test_elk_gets_the_runs_seed_as_seed_plus_one(tmp_path):
+    """ELK has its own generator (`elk.randomSeed`, 0 = from the system clock): js/layout.mjs passes seed + 1, so one
+    seed gives one drawing (also the default seed 0) and another seed another."""
+    from layout_benchmark.layouts import JS_DIR
+
+    if not (JS_DIR / "node_modules").exists():
+        pytest.skip("js/node_modules not installed")
+    p = read_sbml(
+        make_sbml(
+            tmp_path / "ring.xml",
+            [(f"r{i}", [f"S{i}"], [f"S{(i + 1) % 12}"], []) for i in range(12)] + [("x", ["S0"], ["S6"], [])],
+        )
+    )
+
+    def drawing(seed):
+        return {n: tuple(round(c, 6) for c in xy) for n, xy in layout("cytoscape-elk-force", p, seed).pos.items()}
+
+    assert drawing(0) == drawing(0)
+    assert drawing(0) != drawing(1)

@@ -231,6 +231,11 @@ time), check the report, and publish only on the user's go-ahead.
   order of Python's sets (e_coli_core: a different map in every process without it, the same map with it; another
   seed, another map). graphology's random start takes `rng` explicitly (`js/graph.mjs`): its default is the
   `Math.random` found at import, before the seeded one replaces it.
+- ELK doesn't use `Math.random` either (its own generator, option `elk.randomSeed`, default 1): `js/layout.mjs` passes
+  the run's seed as **seed + 1** (negative seeds as they are), because ELK takes 0 as "seed from the system clock"
+  (not reproducible). Default seed 0 = ELK seed 1 = the drawings from before (Soroush found it in #22: every run used
+  seed 1). Force, layered and stress use the seed (so across seeds they now differ), mrtree doesn't. Don't pass the
+  seed unchanged and don't make 0 reach ELK.
 - sbml2map fails on variable stoichiometry (the PSS models). MetaCarto needs flux bounds for pFBA and falls back
   to `--no-fba`.
 - The compound layouts (`*-compartments`, iVis-at-Bilkent) expect every node in a compartment; reactions (which
