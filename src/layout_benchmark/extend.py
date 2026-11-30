@@ -28,6 +28,7 @@ from .graph import REACTION, Pathway
 from .manifest import ModelSpec
 from .metrics import kept_in_place
 from .reproducibility import shifts
+from .rules import is_cofactor
 from .runner import model_pathway, run_in_process, run_layout, spec_for
 
 SCENARIOS = ("tail", "random")
@@ -57,7 +58,7 @@ COLUMNS = [
     "seconds_extended",
     "error",
 ]
-LINKING_MAX_REACTIONS = 4  # a species in more reactions (a cofactor: ATP, NAD) doesn't link them for ``tail``
+LINKING_MAX_REACTIONS = 4  # a species in more reactions (a hub) doesn't link them for ``tail``; nor a listed cofactor
 
 
 def reactions_to_remove(pathway: Pathway, scenario: str, fraction: float, seed: int) -> list[str]:
@@ -74,12 +75,14 @@ def reactions_to_remove(pathway: Pathway, scenario: str, fraction: float, seed: 
 
 
 def _reaction_graph(pathway: Pathway, reactions: list[str]) -> nx.Graph:
-    """Reactions linked when they share a species that takes part in at most ``LINKING_MAX_REACTIONS`` reactions."""
+    """Reactions linked when they share a species that takes part in at most ``LINKING_MAX_REACTIONS`` reactions and
+    is not one of the project's cofactors (``rules.is_cofactor``, as the cycles rule leaves them out)."""
     g = pathway.graph
     by_species: dict[str, set[str]] = {}
     for r in reactions:
         for s in set(g.predecessors(r)) | set(g.successors(r)):
-            by_species.setdefault(s, set()).add(r)
+            if not is_cofactor(g.nodes[s], s):
+                by_species.setdefault(s, set()).add(r)
     links = nx.Graph()
     links.add_nodes_from(reactions)
     for rs in by_species.values():

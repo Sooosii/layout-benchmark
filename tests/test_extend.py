@@ -241,3 +241,19 @@ def test_kept_share_follows_kept_in_place():
     reduced = {"a": (0.0, 0.0), "b": (100.0, 0.0), "c": (0.0, 100.0)}
     extended = {"a": (0.5, 0.0), "b": (100.0, 0.0), "c": (0.0, 103.0)}  # a: 0.35% of the diagonal, c: 2.1%
     assert compare_extension(reduced, extended)["kept_share"] == pytest.approx(2 / 3)
+
+
+def test_tail_does_not_link_through_listed_cofactors(tmp_path):
+    """Issue #18 (Carissa): the project's cofactor list (rules.COFACTORS) doesn't link reactions either, even when a
+    cofactor is in few reactions (ATP in two here); an ordinary species in two reactions does."""
+    from layout_benchmark.extend import _reaction_graph
+    from layout_benchmark.rules import COFACTORS
+
+    assert "atp" in COFACTORS
+    chain = [(f"r{i}", [f"S{i}"], [f"S{i + 1}"], []) for i in range(10)]
+    chain[0] = ("r0", ["S0", "atp"], ["S1"], [])
+    chain[5] = ("r5", ["S5", "atp"], ["S6"], [])
+    p = read_sbml(make_sbml(tmp_path / "atp.xml", chain))
+    links = _reaction_graph(p, sorted(p.reactions))
+    assert not links.has_edge("r0", "r5")
+    assert links.has_edge("r0", "r1")
