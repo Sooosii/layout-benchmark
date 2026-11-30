@@ -7,6 +7,7 @@ from pathlib import Path
 import click
 
 from .layouts import REGISTRY
+from .runner import read_results, write_results
 
 
 @contextmanager
@@ -126,7 +127,6 @@ def run(models, layouts, out, seed, timeout, metrics, append, only, data):
 def render(out, manifest, data):
     """Draw the pictures in OUT again from the saved positions (OUT/<model>/<layout>.json), with the current
     renderer and scale, and write OUT/index.html (without running the layouts)."""
-    import csv
     import json
 
     from .drawing import Drawing
@@ -134,7 +134,7 @@ def render(out, manifest, data):
     from .render import to_svg
     from .report import write_report
 
-    rows = list(csv.DictReader((out / "results.csv").open())) if (out / "results.csv").exists() else []
+    rows = read_results(out)
     if manifest and rows:
         rows = _apply_manifest(out, rows, manifest, data)
     pathways = _pathways(rows)  # for compartment colours, names and reference boxes
@@ -183,8 +183,6 @@ def score(out, layouts, only, manifest, data, timeout, jobs):
     kept). References are read again from their files, as in `render`. Each drawing is scored in its own process
     with a timeout, JOBS at a time; a drawing that fails or times out gets no metrics and its reason in the
     metrics_error column."""
-    import copy
-    import csv
     import json
     import time
 
@@ -192,11 +190,12 @@ def score(out, layouts, only, manifest, data, timeout, jobs):
     from .metrics import METRICS
     from .reference import reference_drawing
     from .report import write_report
-    from .runner import REFERENCE, _write_results, score_drawings
+    from .runner import REFERENCE, score_drawings
 
-    rows = list(csv.DictReader((out / "results.csv").open()))
-    looked_up = _apply_manifest(out, copy.deepcopy(rows), manifest, data) if manifest else rows
-    pathways = _pathways(looked_up)
+    rows = read_results(out)
+    if manifest:  # the manifest's files, references and credits, kept in the rows written below (issue #34)
+        rows = _with_manifest(out, rows, manifest, data)
+    pathways = _pathways(rows)
     wanted_layouts = {x.strip() for x in layouts.split(",")} if layouts else None
     wanted_models = {x.strip() for x in only.split(",")} if only else None
     todo: dict[str, list[int]] = {}  # model -> indexes of its rows to score
@@ -240,7 +239,7 @@ def score(out, layouts, only, manifest, data, timeout, jobs):
             click.echo(f"  {model} {row['layout']}: {error}")
         left[model] -= 1
         if not left[model]:
-            _write_results(out, rows)  # after each model: a stopped run keeps what is done
+            write_results(out, rows)  # after each model: a stopped run keeps what is done
             n = len(todo[model])
             click.echo(f"{model:40} {n:3} drawings, {failed[model]} failed  ({time.perf_counter() - start:8.1f}s)")
     click.echo(f"results: {out / 'results.csv'}; report: {write_report(out, rows)}")
@@ -264,11 +263,10 @@ def score(out, layouts, only, manifest, data, timeout, jobs):
 @_locks_out
 def report(out, manifest, data):
     """Write OUT/index.html again from OUT/results.csv (without running the layouts)."""
-    import csv
 
     from .report import write_report
 
-    rows = list(csv.DictReader((out / "results.csv").open()))
+    rows = read_results(out)
     if manifest:
         rows = _apply_manifest(out, rows, manifest, data)
     click.echo(f"report: {write_report(out, rows)}")
@@ -283,13 +281,11 @@ def versions(out, layouts, force):
     """Record the current version of each layout's tool and packages (column tool_version) on the rows of OUT that
     have none: for runs made before versions were recorded, while the tools are still at the versions that made
     them. `run` records them itself."""
-    import csv
 
     from .report import write_report
-    from .runner import _write_results
     from .versions import tool_version
 
-    rows = list(csv.DictReader((out / "results.csv").open()))
+    rows = read_results(out)
     wanted = {x.strip() for x in layouts.split(",")} if layouts else None
     n = 0
     for row in rows:
@@ -297,7 +293,7 @@ def versions(out, layouts, force):
             continue
         row["tool_version"] = tool_version(row["layout"])
         n += bool(row["tool_version"])
-    _write_results(out, rows)
+    write_results(out, rows)
     click.echo(f"{n} rows given a version; report: {write_report(out, rows)}")
 
 
@@ -309,18 +305,19 @@ def versions(out, layouts, force):
 def publish(out, site, name):
     """Copy the run in OUT into SITE (a folder for GitHub Pages) as SITE/<name>/: the pictures, positions and
     results, with a report without local-file links; SITE/index.html lists the runs."""
-    import csv
     import shutil
     from html import escape
 
     from .report import write_report
 
     name = name or out.name
+    rows = read_results(out)
+    if not rows:  # checked before anything in SITE is removed
+        raise click.ClickException(f"no results in {out / 'results.csv'}: nothing to publish")
     dest = site / name
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
-    rows = list(csv.DictReader((out / "results.csv").open()))
     for model in {r["model"] for r in rows}:
         if (out / model).is_dir():
             shutil.copytree(out / model, dest / model, ignore=shutil.ignore_patterns("*.png"))
@@ -329,10 +326,7 @@ def publish(out, site, name):
         shutil.copy(out / "sets.json", dest / "sets.json")
     if (out / "reproducibility.csv").exists():  # the reproducibility check, shown in the report
         shutil.copy(out / "reproducibility.csv", dest / "reproducibility.csv")
-    with (dest / "results.csv").open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(public_rows[0]))
-        w.writeheader()
-        w.writerows(public_rows)
+    write_results(dest, public_rows)
     write_report(dest, rows, local=False)
     runs = sorted(p.name for p in site.iterdir() if (p / "index.html").exists())
     items = "".join(f'<li><a href="{escape(r)}/index.html">{escape(r)}</a></li>' for r in runs)
@@ -488,10 +482,10 @@ def _pathways(rows: list[dict]) -> dict:
     return out
 
 
-def _apply_manifest(out: Path, rows: list[dict], manifest: Path, data: Path) -> list[dict]:
+def _with_manifest(out: Path, rows: list[dict], manifest: Path, data: Path) -> list[dict]:
     """Give an existing run's rows the sets, files, references, links and credits of a manifest (matched by model
-    name), save the manifest's set order in OUT/sets.json, and write the rows back to OUT/results.csv."""
-    import csv
+    name; the rows are changed in place and returned) and save the manifest's set order in OUT/sets.json. Doesn't
+    write results.csv: the caller does, once."""
     import json
 
     from .manifest import load
@@ -509,14 +503,17 @@ def _apply_manifest(out: Path, rows: list[dict], manifest: Path, data: Path) -> 
             r["licence"] = spec.licence or ""
             r["links"] = json.dumps(spec.links) if spec.links else ""
     (out / "sets.json").write_text(json.dumps([s.__dict__ for s in sets], indent=1))
-    fields = list(dict.fromkeys(k for r in rows for k in r))
-    path = out / "results.csv"
-    if path.exists() and list(csv.DictReader(path.open())) == rows:
-        return rows  # nothing changed: the file isn't rewritten
-    with path.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=fields)
-        w.writeheader()
-        w.writerows(rows)
+    return rows
+
+
+def _apply_manifest(out: Path, rows: list[dict], manifest: Path, data: Path) -> list[dict]:
+    """``_with_manifest``, and the rows written back to OUT/results.csv (only if they changed)."""
+    import copy
+
+    before = copy.deepcopy(rows)
+    rows = _with_manifest(out, rows, manifest, data)
+    if rows != before or not (out / "results.csv").exists():
+        write_results(out, rows)
     return rows
 
 
