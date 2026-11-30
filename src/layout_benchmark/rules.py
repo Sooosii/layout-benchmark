@@ -332,6 +332,15 @@ def closed_loop(pos, cycle: list[str], step: dict) -> tuple[bool, float]:
     return order_ok and simple and folds == 0, circ
 
 
+def _canonical(cycle: list[str]) -> tuple[str, ...]:
+    """A cycle (of an undirected graph) in one form: from its smallest node, in the direction whose second node is
+    the smaller."""
+    i = cycle.index(min(cycle))
+    forward = cycle[i:] + cycle[:i]
+    backward = [forward[0], *reversed(forward[1:])]
+    return tuple(min(forward, backward))
+
+
 def cycles(drawing: Drawing) -> dict[str, float | None]:
     """Rule "cycles look like cycles": the metabolite cycles of the main steps (each reaction's input -> output,
     between drawn nodes), cofactors (the scorer's list, as core.js) and Escher's secondary metabolites left out;
@@ -354,19 +363,29 @@ def cycles(drawing: Drawing) -> dict[str, float | None]:
                 m.add_edge(s, t)
                 step.setdefault(frozenset((s, t)), []).append(r)
     found = [c for c in itertools.islice(nx.simple_cycles(m, length_bound=CYCLE_MAX_LEN), CYCLE_CAP) if len(c) >= 3]
+    # networkx finds the cycles in an order that depends on Python's hash seed, and the picking below takes the first
+    # of equal candidates: each cycle in one form (from its smallest node, in its smaller direction), in sorted order
+    found = sorted({_canonical(c) for c in found})
     if not found:
         return {"rule_cycles": 0.0, "rule_cycles_closed": None}
-    shapes = {tuple(c): closed_loop(pos, c, step) for c in found}
+    cache: dict[tuple, tuple] = {}
+
+    def shape(c):  # closed_loop only for the cycles the picking looks at (issue #46), each once
+        key = tuple(c)
+        if key not in cache:
+            cache[key] = closed_loop(pos, c, step)
+        return cache[key]
+
     main, pool = [], found
     while pool:
         longest = max(len(c) for c in pool)
-        loops = [c for c in pool if shapes[tuple(c)][0] and len(c) >= 0.5 * longest]
+        loops = [c for c in pool if len(c) >= 0.5 * longest and shape(c)[0]]
         candidates = loops or [c for c in pool if len(c) == longest]
-        pick = max(candidates, key=lambda c: (len(c), np.nan_to_num(shapes[tuple(c)][1], nan=-1.0)))
+        pick = max(candidates, key=lambda c: (len(c), np.nan_to_num(shape(c)[1], nan=-1.0)))
         main.append(pick)
         used = set(pick)
         pool = [c for c in pool if not used & set(c)]
-    closed = sum(shapes[tuple(c)][0] for c in main)
+    closed = sum(shape(c)[0] for c in main)
     return {"rule_cycles": float(len(main)), "rule_cycles_closed": closed / len(main)}
 
 

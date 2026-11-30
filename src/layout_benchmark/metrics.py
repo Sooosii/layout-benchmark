@@ -15,13 +15,12 @@ tool draws compartment boxes) and similarity to a reference layout. The project'
 from __future__ import annotations
 
 import itertools
-import math
 from dataclasses import dataclass
 
 import gdMetriX
 import networkx as nx
 import numpy as np
-from scipy.spatial import procrustes
+from scipy.spatial import cKDTree, procrustes
 from scipy.spatial.distance import pdist
 from scipy.stats import spearmanr
 from shapely import STRtree, box
@@ -449,7 +448,9 @@ def _polyline(drawing: Drawing, u: str, v: str) -> list[tuple[float, float]]:
 
 
 def _point_key(p) -> str:
-    return f"@{p[0]:.6g},{p[1]:.6g}"
+    """A route point's key: fixed decimals, so points apart are kept apart at any coordinate size (6 significant
+    digits merged points less than 0.1 apart near 1e4, issue #46); a point several edges share is one node."""
+    return f"@{p[0]:.3f},{p[1]:.3f}"
 
 
 def segment_graph(drawing: Drawing) -> tuple[nx.Graph, Positions]:
@@ -505,24 +506,40 @@ def general_metrics(drawing: Drawing) -> dict[str, float | None]:
     crossings = gdMetriX.get_crossings(segments, spos) if segments.number_of_edges() > 1 else []
     lengths = [x for x in _lengths(drawing) if x > 0]
     mean = float(np.mean(lengths)) if lengths else 0.0
-    m = {
-        "crossings": len(crossings) and gdMetriX.number_of_crossings(segments, spos, crossing_list=crossings),
-        "crossing_density": gdMetriX.crossing_density(segments, spos, crossing_list=crossings),
-        "crossing_angular_resolution": (
+    xs, ys = zip(*drawing.pos.values()) if drawing.pos else ((), ())
+    flat = not xs or max(xs) == min(xs) or max(ys) == min(ys)  # all nodes on one line (or one point)
+    # each metric on its own: one that fails is left empty (and named in "metrics_error"), not the drawing's others
+    compute = {
+        "crossings": lambda: len(crossings) and gdMetriX.number_of_crossings(segments, spos, crossing_list=crossings),
+        "crossing_density": lambda: gdMetriX.crossing_density(segments, spos, crossing_list=crossings),
+        "crossing_angular_resolution": lambda: (
             gdMetriX.crossing_angular_resolution(segments, spos, crossing_list=crossings) if crossings else None
         ),
-        "angular_resolution": gdMetriX.angular_resolution(stubs, stub_pos),
+        "angular_resolution": lambda: gdMetriX.angular_resolution(stubs, stub_pos),
         # gdMetriX's edge_length_deviation (Purchase), on the drawn lengths of the polylines
-        "edge_length_deviation": float(np.mean([abs(mean - x) / mean for x in lengths])) if mean else None,
-        "edge_orthogonality": gdMetriX.edge_orthogonality(segments, spos) if segments.number_of_edges() else None,
-        "aspect_ratio": gdMetriX.aspect_ratio(drawing.graph, drawing.pos),
-        "homogeneity": gdMetriX.homogeneity(drawing.graph, drawing.pos),
-        "coherence_to_average_flow": gdMetriX.coherence_to_average_flow(flow, drawing.pos)
-        if flow.number_of_edges()
-        else None,
-        "visual_symmetry": gdMetriX.visual_symmetry(segments, spos) if nodes <= SYMMETRY_MAX_NODES else None,
+        "edge_length_deviation": lambda: float(np.mean([abs(mean - x) / mean for x in lengths])) if mean else None,
+        "edge_orthogonality": lambda: (
+            gdMetriX.edge_orthogonality(segments, spos) if segments.number_of_edges() else None
+        ),
+        "aspect_ratio": lambda: gdMetriX.aspect_ratio(drawing.graph, drawing.pos),
+        # gdMetriX divides by the bounding box's width and height (issue #50): no distribution on a line
+        "homogeneity": lambda: None if flat else gdMetriX.homogeneity(drawing.graph, drawing.pos),
+        "coherence_to_average_flow": lambda: (
+            gdMetriX.coherence_to_average_flow(flow, drawing.pos) if flow.number_of_edges() else None
+        ),
+        "visual_symmetry": lambda: gdMetriX.visual_symmetry(segments, spos) if nodes <= SYMMETRY_MAX_NODES else None,
     }
-    return {k: (float(v) if v is not None else None) for k, v in m.items()}
+    m, failed = {}, []
+    for name, fn in compute.items():
+        try:
+            v = fn()
+            m[name] = float(v) if v is not None else None
+        except Exception as ex:  # noqa: BLE001 -- a library's failure on an odd drawing: this metric only
+            m[name] = None
+            failed.append(f"{name}: {type(ex).__name__}: {ex}")
+    if failed:
+        m["metrics_error"] = "; ".join(failed)
+    return m
 
 
 # --- pathway metrics ---------------------------------------------------------------------------------------------
@@ -652,9 +669,10 @@ def reference_similarity(pos: Positions, reference: Positions, k: int = 5) -> di
     k = min(k, len(common) - 1)
 
     def knn(xy):
-        d = np.linalg.norm(xy[:, None, :] - xy[None, :, :], axis=2)
-        np.fill_diagonal(d, math.inf)
-        return [set(np.argsort(row)[:k]) for row in d]
+        # a KD-tree, not an n x n array (iML1515: 4,589 nodes, about 340 MB); each node's own index left out (with
+        # nodes on the same point it need not come first)
+        _, idx = cKDTree(xy).query(xy, k=k + 1)
+        return [{int(j) for j in [j for j in row if j != i][:k]} for i, row in enumerate(idx)]
 
     ka, kb = knn(a), knn(b)
     preservation = float(np.mean([len(x & y) / k for x, y in zip(ka, kb)]))

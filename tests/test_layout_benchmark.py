@@ -477,6 +477,34 @@ def test_manifest_escher_reference(tmp_path):
     assert spec.reference.name == "a.escher.json" and spec.reference_kind == "escher"
 
 
+def test_fetch_downloads_again_when_a_source_changes(tmp_path):
+    """A cached file is kept only if it came from the URL the manifest gives now (recorded in the lock file); a
+    changed source is downloaded again, and before that `stale` lists the file (run and reproducibility refuse it)."""
+    from layout_benchmark.datasets import fetch, stale
+    from layout_benchmark.manifest import load
+
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    make_sbml(remote / "old.xml", [("r_old", ["S"], ["P"], [])])
+    make_sbml(remote / "new.xml", [("r_new", ["S"], ["P"], [])])
+    manifest, data = tmp_path / "benchmark.yaml", tmp_path / "data"
+
+    def point_to(name):
+        manifest.write_text(
+            f"sets:\n  - name: Set\n    models:\n      - name: m\n        url: {(remote / name).as_uri()}\n"
+        )
+
+    point_to("old.xml")
+    (spec,) = fetch(manifest, data)
+    assert list(read_sbml(spec.path).reactions) == ["r_old"]
+    assert stale(load(manifest, data)[1], data) == []
+    point_to("new.xml")  # same model name, so the same cached file
+    assert stale(load(manifest, data, online=True)[1], data) == [spec.path]
+    (spec,) = fetch(manifest, data)
+    assert list(read_sbml(spec.path).reactions) == ["r_new"]
+    assert stale(load(manifest, data)[1], data) == []
+
+
 def test_fetch_caches_per_set(tmp_path):
     """Remote models are cached as <data>/<set>/<name><suffix>, with their reference (a pattern next to the source)
     and companions; Escher maps of a `convert: escher` set become a model and its reference; links and credits come
@@ -886,3 +914,54 @@ def test_sbmlnetwork_layout_has_only_the_runs_timeout(monkeypatch, tiny_sbml):
         with pytest.raises(RuntimeError, match="stop"):
             call()
     assert timeouts == [("layout", None), ("read", 600)]
+
+
+def test_a_drawing_on_one_line_keeps_its_metrics(tmp_path):
+    """Issue #50: gdMetriX's homogeneity divides by the bounding box's height, zero for nodes on one line; it is left
+    empty, and the drawing's other metrics stay."""
+    from layout_benchmark.metrics import general_metrics
+
+    p = read_sbml(make_sbml(tmp_path / "chain.xml", [("r1", ["A"], ["B"], []), ("r2", ["B"], ["C"], [])]))
+    m = general_metrics(Drawing.of(p, {"A": (0, 0), "r1": (50, 0), "B": (100, 0), "r2": (150, 0), "C": (200, 0)}))
+    assert m["homogeneity"] is None and "metrics_error" not in m
+    assert m["crossings"] == 0 and m["aspect_ratio"] is not None and m["angular_resolution"] is not None
+
+
+def test_knn_preservation_with_a_kd_tree_equals_the_dense_count():
+    """Without ties between distances, the KD-tree finds the same k nearest neighbours as all pairwise distances."""
+    import numpy as np
+
+    rng = np.random.default_rng(3)
+    a, b = rng.random((60, 2)), rng.random((60, 2))
+    names = [f"n{i}" for i in range(60)]
+    k = 5
+
+    def dense(xy):
+        d = np.linalg.norm(xy[:, None, :] - xy[None, :, :], axis=2)
+        np.fill_diagonal(d, np.inf)
+        return [set(np.argsort(row)[:k]) for row in d]
+
+    expected = float(np.mean([len(x & y) / k for x, y in zip(dense(a), dense(b))]))
+    m = reference_similarity(dict(zip(names, map(tuple, a))), dict(zip(names, map(tuple, b))), k=k)
+    assert m["knn_preservation"] == pytest.approx(expected)
+
+
+def test_elk_gets_the_runs_seed_as_seed_plus_one(tmp_path):
+    """ELK has its own generator (`elk.randomSeed`, 0 = from the system clock): js/layout.mjs passes seed + 1, so one
+    seed gives one drawing (also the default seed 0) and another seed another."""
+    from layout_benchmark.layouts import JS_DIR
+
+    if not (JS_DIR / "node_modules").exists():
+        pytest.skip("js/node_modules not installed")
+    p = read_sbml(
+        make_sbml(
+            tmp_path / "ring.xml",
+            [(f"r{i}", [f"S{i}"], [f"S{(i + 1) % 12}"], []) for i in range(12)] + [("x", ["S0"], ["S6"], [])],
+        )
+    )
+
+    def drawing(seed):
+        return {n: tuple(round(c, 6) for c in xy) for n, xy in layout("cytoscape-elk-force", p, seed).pos.items()}
+
+    assert drawing(0) == drawing(0)
+    assert drawing(0) != drawing(1)

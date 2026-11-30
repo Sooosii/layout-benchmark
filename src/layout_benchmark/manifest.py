@@ -150,10 +150,35 @@ def _expand(url: str, lock: dict, online: bool) -> list[str]:
     return lock["globs"][url]
 
 
+def _glob_regex(pattern: str) -> str:
+    """A glob as a regular expression: ``**/`` is any number of folders (none included), ``*`` and ``?`` stay in one
+    folder, ``[...]`` is a character class (``[!...]`` negated); anything else is literal."""
+    out, i = [], 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        elif pattern[i] == "[" and (end := pattern.find("]", i + 2)) != -1:
+            body = pattern[i + 1 : end]
+            negate = body.startswith("!")
+            body = body[1:] if negate else body
+            out.append("[" + ("^" if negate else "") + body.replace("\\", "\\\\") + "]")
+            i = end + 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return "".join(out)
+
+
 def _match(path: str, pattern: str) -> bool:
-    """A glob match where ``**/`` is any number of folders (none included) and ``*`` stays in one folder."""
-    regex = re.escape(pattern).replace(r"\*\*/", "(?:.*/)?").replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
-    return re.fullmatch(regex, path) is not None
+    """Whether a repository path matches a glob (``_glob_regex``)."""
+    return re.fullmatch(_glob_regex(pattern), path) is not None
 
 
 def pinned(url: str, lock: dict, online: bool = False) -> tuple[str, str]:
@@ -179,7 +204,7 @@ def _source_path(source: str) -> PurePosixPath:
 def read_lock(data: Path) -> dict:
     path = data / LOCK
     lock = json.loads(path.read_text()) if path.exists() else {}
-    return {"commits": lock.get("commits", {}), "globs": lock.get("globs", {})}
+    return {"commits": lock.get("commits", {}), "globs": lock.get("globs", {}), "files": lock.get("files", {})}
 
 
 def load(

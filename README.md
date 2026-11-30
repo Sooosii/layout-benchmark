@@ -10,9 +10,10 @@ a pathway map needs, and its similarity to the reference. Report: <https://elixi
 (per model the pictures and a table of scores; a summary page with each layout's median rank per metric, and the median
 of project 22's pathway layout scorer's combined score).
 
-> Status: 40 layouts on 48 models in 6 sets, all scored, each drawing checked for reproducibility (the same seed
-> twice: `layout-benchmark reproducibility`), with the pathway layout scorer's combined score. Planned: reproducibility
-> with different seeds, SBML Layout + Render output per layout, cofactor clones and a split by pathway.
+> Status: 40 layouts on 47 models in 6 sets, all scored except Open Meta Maps (added, not yet run), each drawing
+> checked for reproducibility (the same seed twice: `layout-benchmark reproducibility`, and across seeds: `--seeds`),
+> with the pathway layout scorer's combined score. Planned: SBML Layout + Render output per layout, cofactor clones and
+> a split by pathway.
 
 ## Input
 
@@ -20,7 +21,7 @@ All inputs are listed, with where they come from, in [`benchmark.yaml`](benchmar
 
 | Set | Models | Size (species, reactions) | Reference layout | Source, licence |
 |---|---|---|---|---|
-| metabolismregulation gallery | 22 | 10–58, 2–26 | the gallery's hand-drawn SBGN-ML map | [metabolismregulation.github.io](https://metabolismregulation.github.io/gallery/), CC BY 4.0 |
+| metabolismregulation gallery | 21 | 10–58, 2–26 | the hand-drawn map, as the SBML Layout of the gallery's official SBML download (the same layout as its SBGN-ML map) | [metabolismregulation.github.io](https://metabolismregulation.github.io/gallery/), CC BY 4.0 |
 | Inborn metabolic disorders (IMD maps) | 11 | 15–54, 5–22 | the Escher map itself | Jadzia Murphy's Escher maps drawn on Recon3D for the [VMH](https://vmh.life/maps), via the project's `data_shared`; shown with permission, not for reuse. Only maps already online in the VMH: amino acid metabolism, glycolysis, pentose metabolism, pyruvate metabolism and the Krebs cycle; the others are unpublished |
 | Stress Knowledge Map (PSS) | 2 (JA, SA pathways) | 117–193, 82–159 | – | [skm.nib.si](https://skm.nib.si), CC BY-NC 4.0 |
 | BRENDA pathways | 8 | 13–102, 5–103 | the pathway on BRENDA's pathway map | project's `data_shared`; map: BRENDA, CC BY 4.0 |
@@ -31,7 +32,8 @@ All inputs are listed, with where they come from, in [`benchmark.yaml`](benchmar
 large for most layouts (hours per layout, mostly timeouts): Human2, the whole PSS and CKN.
 
 How the references are read:
-- gallery: SBGN-ML glyphs matched to the SBML ids (the map also gives the species' SBGN classes and labels);
+- gallery: the official SBML download carries the map's own layout (SBML Layout, matched by id) and the species'
+  SBO terms (their SBGN classes); its names are the labels;
 - IMD maps: they come without SBML, so the model is made from each map (its reactions with all their metabolites
   and stoichiometry; compartments from the metabolite ids), and the map is the reference;
 - BRENDA pathways: read from [ecmapper](https://github.com/elixir2026-project22/ecmapper)'s export of BRENDA's map
@@ -92,6 +94,11 @@ are kept. Known limits:
   [#21](https://github.com/elixir2026-project22/layout-benchmark/pull/21).)
 - MetaCarto has no seed of its own, but its map depends on the order of Python's sets, which changes from process to
   process: the tools' Python runs with `PYTHONHASHSEED` set to the run's seed, so that a seed gives one map.
+- ELK (the `cytoscape-elk-*` layouts) has its own random generator: the run's seed is passed to it as
+  `elk.randomSeed` = seed + 1, because ELK takes 0 as "a seed from the system clock" (a different drawing on every
+  run). So the default seed 0 is ELK's seed 1 (ELK's own default, the drawings made before the seed was passed on),
+  and seed n is n + 1. ELK's force, layered and stress layouts use the seed (before, all three were seed-independent
+  only because every run had ELK's seed 1); mrtree ignores it.
 
 ## Metrics
 
@@ -132,7 +139,7 @@ raw values and the median ranks stay.
 | Pathway maps, ours: draw the whole model | this package: pathway maps | share of species and of reactions drawn (`species_drawn`, `reactions_drawn`; higher); drawn nodes per model node (`drawn_per_node`: clones) |
 | Pathway maps, ours: respect compartments | this package: pathway maps | where the tool draws compartment boxes (the compound cytoscape.js layouts, SBMLNetwork, references): species outside their compartment's box, boxes that overlap without one holding the other (`species_outside_compartment`, `compartments_overlapping`; lower) |
 | Close to the reference | this package: reference (standard measures) | on the model nodes both draw, after alignment: remaining distance (`procrustes`; lower), rank correlation of distances (`distance_correlation`; higher), shared 5 nearest neighbours (`knn_preservation`; higher) |
-| Reproducibility (a hard rule of project 22) | this benchmark: `layout-benchmark reproducibility` (its own table, not a column of `results.csv`; written as `OUT/reproducibility.csv`, the report of OUT shows it: a verdict per model and layout, and per layout in the summary the models reproduced / compared, a mirrored drawing not counted as reproduced) | the same model and seed laid out twice, each run in its own process (with `--against OUT`, the first run is the drawing a benchmark run saved), and the drawn nodes compared in the tool's own coordinates: `verdict` exact (the same coordinates), congruent (the same drawing moved, scaled, turned or mirrored: Procrustes disparity below 1e-6; `mirrored` says whether a cycle comes back the other way round) or differs; how far nodes moved as a share of the drawing's diagonal (`max_shift`, `median_shift`; lower). Planned: different seeds |
+| Reproducibility (a hard rule of project 22) | this benchmark: `layout-benchmark reproducibility` (its own table, not a column of `results.csv`; written as `OUT/reproducibility.csv`, the report of OUT shows it: a verdict per model and layout, and per layout in the summary the models reproduced / compared, a mirrored drawing not counted as reproduced) | the same model and seed laid out twice, each run in its own process (with `--against OUT`, the first run is the drawing a benchmark run saved), and the drawn nodes compared in the tool's own coordinates: `verdict` exact (the same coordinates), congruent (the same drawing moved, scaled, turned or mirrored: Procrustes disparity below 1e-6; `mirrored` says whether a cycle comes back the other way round) or differs; how far nodes moved as a share of the drawing's diagonal (`max_shift`, `median_shift`; lower). With `--seeds 0,1,2,...`: each layout once per seed, each drawing compared in the same way with the first seed's (`base_seed`), one row per model, layout and later seed, in a table of its own that the report does not read: how much a drawing depends on its seed (a layout that ignores the seed comes out exact) |
 | Build on a previous layout | | planned: how far nodes move when a few reactions are removed |
 | Scale | | runtime and timeouts are in `results.csv`; not scored yet |
 
@@ -229,6 +236,8 @@ uv run layout-benchmark run path/to/model.xml -o results/run1         # any SBML
 uv run layout-benchmark reproducibility benchmark.yaml -o reproducibility.csv   # each layout twice with one seed: the same drawing?
 # after a full run: its saved drawings are the first runs, so each layout runs only once more (same seed as the run)
 uv run layout-benchmark reproducibility benchmark.yaml --against results/all -o results/all/reproducibility.csv
+# across seeds: each layout once per seed, compared with the first seed's drawing (its own table)
+uv run layout-benchmark reproducibility benchmark.yaml --seeds 0,1,2,3,4 -o seeds.csv
 ```
 
 `--append` keeps the other models' rows in `results.csv`; with `--layouts`, only those layouts' rows are replaced
@@ -246,8 +255,9 @@ companion files, a page to link, credit, licence and description; sets of Escher
 `src/layout_benchmark/manifest.py`.
 
 `fetch` downloads every model into `data/<set>/<model>` (`--data` for another folder) and writes
-`data/manifest.lock.json`: the commit of each GitHub ref and the files each glob matched, so the files and the
-report's links are pinned to that commit, and the other commands need no network. `fetch --refresh` updates
+`data/manifest.lock.json`: the commit of each GitHub ref, the files each glob matched and the URL each cached file
+came from, so the files and the report's links are pinned to that commit, and the other commands need no network.
+When a model's source changes in the manifest, `fetch` downloads it again; until then `run` refuses it. `fetch --refresh` updates
 everything. data_shared is private: fetching from it needs a GitHub token (`GITHUB_TOKEN`, or the GitHub CLI's,
 `gh auth login`). The gallery's entries are written by `scripts/gallery_manifest.py` (run it again when the
 gallery changes). Models given as plain files are grouped by their folder, with a `<model>.sbgn` or
