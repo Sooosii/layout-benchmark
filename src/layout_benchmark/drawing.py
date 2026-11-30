@@ -42,6 +42,9 @@ class Drawing:
     pos: Positions
     routes: dict[tuple[str, str], list[Point]] = field(default_factory=dict)
     compartments: dict[str, dict] = field(default_factory=dict)
+    # what a tool reports about its own drawing, kept as columns of the run's row (e.g. Open Meta Maps' reuse of
+    # curated maps); not part of the drawing's data (to_json)
+    info: dict[str, object] = field(default_factory=dict)
 
     @classmethod
     def of(cls, pathway: Pathway, pos: Positions) -> Drawing:

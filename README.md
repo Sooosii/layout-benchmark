@@ -10,9 +10,10 @@ a pathway map needs, and its similarity to the reference. Report: <https://elixi
 (per model the pictures and a table of scores; a summary page with each layout's median rank per metric, and the median
 of project 22's pathway layout scorer's combined score).
 
-> Status: 39 layouts on 47 models in 6 sets, all scored, each drawing checked for reproducibility (the same seed
-> twice: `layout-benchmark reproducibility`, and across seeds: `--seeds`), with the pathway layout scorer's combined
-> score. Planned: SBML Layout + Render output per layout, cofactor clones and a split by pathway.
+> Status: 40 layouts on 47 models in 6 sets, all scored except Open Meta Maps (added, not yet run), each drawing
+> checked for reproducibility (the same seed twice: `layout-benchmark reproducibility`, and across seeds: `--seeds`),
+> with the pathway layout scorer's combined score. Planned: SBML Layout + Render output per layout, cofactor clones and
+> a split by pathway.
 
 ## Input
 
@@ -53,6 +54,7 @@ each modifier its SBGN arc (catalysis, inhibition, stimulation, …).
 | [ecmapper](https://github.com/elixir2026-project22/ecmapper/blob/main/DRAFT_MAP.md) (`ecmapper-brenda`, `-packed`) | draft maps from the BRENDA pathway map, matched by EC number: the subsystems arranged with few crossing links, or packed without them |
 | [MetaCarto](https://github.com/forxhunter/MetaCarto) | constructive layout of metabolic maps (whole-model canvas) |
 | [sbml2map](https://github.com/elixir2026-project22/sbml2map) | constraint-based, on a grid (an exact optimisation with a time limit; heuristic placement on large models) |
+| [Open Meta Maps](https://github.com/elixir2026-project22/Open-Meta-Maps) (`open-meta-maps`) | Atlas-matched curated fragments completed with Bézier routing (`project.py compose`) |
 | [SBMLNetwork](https://github.com/sys-bio/SBMLNetwork) | its auto layout |
 | cytoscape.js | fCoSE and CoSE-Bilkent (also with compartments as groups: reactions are placed in the compartment of their reactants and products, or their SBML Level 3 compartment where set; transports stay between), CoSE, cola, dagre, klay, ELK (layered, stress, force, mrtree) |
 | [Sigma.js](https://www.sigmajs.org/) / [graphology](https://graphology.github.io/) | ForceAtlas2, the layout Sigma.js uses (from graphology, with its inferred settings, 500 iterations), alone and followed by noverlap (overlap removal, with our node sizes) |
@@ -74,6 +76,16 @@ are kept. Known limits:
   modifiers (enzymes, regulators). sbml2map also leaves out inorganic species (water, protons, O2, CO2, phosphate,
   ammonium) and the reactions with nothing else, fails on variable stoichiometry (the PSS models), and its
   optimisation stops at a time limit, so its result can depend on the machine's speed.
+- Open Meta Maps needs its Atlas DB, Node layout backend and libavoid routers (`project.py setup`); coverage
+  depends on Atlas matches, so some model nodes may be left out. Its job process pins `PYTHONHASHSEED=0`
+  (the benchmark still sets the parent tool env from the run seed). It reuses the layout of curated maps, by design,
+  and its Atlas holds some of this benchmark's references (the gallery's maps, BRENDA's map, Reactome's diagrams).
+  So each of its drawings says how much it reused, as the tool reports it (`reaction_provenance.json`: the share of
+  reactions whose layout comes from a curated map, `reused_share`, and from which kinds of map, `reused_sources`;
+  in the picture's caption and, as a median, in the summary), and every layout's comparison with the reference
+  says how much of the reference is drawn as it is there (`reference_kept`). On F001-glycolysis, for example, it
+  took 67% of the reactions' layout from the gallery's own map and drew 36% of the reference as it is (graphviz-dot:
+  8% by chance); on the urea cycle 91% came from other maps (Reactome, Human-GEM), and 5% of the reference is kept.
 - small-pathway-layout runs with its defaults: it refuses models of more than 150 reactions (an error row), and
   doesn't draw modifiers, protons, exchange reactions or biomass and other pseudo-reactions (it draws those as small
   drains, which aren't read). It merges species that share a name or annotation.
@@ -133,7 +145,7 @@ raw values and the median ranks stay.
 | Pathway maps: the project's soft rules | layout rules of project 22, computed by this benchmark; overlaps this benchmark's | avoid long lines: longest / median line (`rule_longest_over_median`; lower); avoid bends: turns over 25 degrees per line (`rule_bends_per_line`; lower); density: node area / extent (`rule_density`; not ranked); no overlapping nodes: node pairs that overlap and the overlap area (`overlapping_pairs`, `overlap_area_share`; lower), with the tool's own node sizes: the sizes Graphviz and cytoscape.js are given, Escher's circles, Reagraph's spheres, noverlap's circles, SBMLNetwork's and the references' glyphs; empty where a tool has no node sizes in its own units (igraph, networkx, plain ForceAtlas2) |
 | Pathway maps, ours: draw the whole model | this package: pathway maps | share of species and of reactions drawn (`species_drawn`, `reactions_drawn`; higher); drawn nodes per model node (`drawn_per_node`: clones) |
 | Pathway maps, ours: respect compartments | this package: pathway maps | where the tool draws compartment boxes (the compound cytoscape.js layouts, SBMLNetwork, references): species outside their compartment's box, boxes that overlap without one holding the other (`species_outside_compartment`, `compartments_overlapping`; lower) |
-| Close to the reference | this package: reference (standard measures) | on the model nodes both draw, after alignment: remaining distance (`procrustes`; lower), rank correlation of distances (`distance_correlation`; higher), shared 5 nearest neighbours (`knn_preservation`; higher) |
+| Close to the reference | this package: reference (standard measures) | on the model nodes both draw, after alignment: remaining distance (`procrustes`; lower), rank correlation of distances (`distance_correlation`; higher), shared 5 nearest neighbours (`knn_preservation`; higher); the share of the reference drawn as it is there, after a uniform scale and a translation (`reference_kept`: the largest part kept under one scale and translation, within 1% of the reference's diagonal; not ranked, a note on copying) |
 | Reproducibility (a hard rule of project 22) | this benchmark: `layout-benchmark reproducibility` (its own table, not a column of `results.csv`; written as `OUT/reproducibility.csv`, the report of OUT shows it: a verdict per model and layout, and per layout in the summary the models reproduced / compared, a mirrored drawing not counted as reproduced) | the same model and seed laid out twice, each run in its own process (with `--against OUT`, the first run is the drawing a benchmark run saved), and the drawn nodes compared in the tool's own coordinates: `verdict` exact (the same coordinates), congruent (the same drawing moved, scaled, turned or mirrored: Procrustes disparity below 1e-6; `mirrored` says whether a cycle comes back the other way round) or differs; how far nodes moved as a share of the drawing's diagonal (`max_shift`, `median_shift`; lower). With `--seeds 0,1,2,...`: each layout once per seed, each drawing compared in the same way with the first seed's (`base_seed`), one row per model, layout and later seed, in a table of its own that the report does not read: how much a drawing depends on its seed (a layout that ignores the seed comes out exact) |
 | Build on a previous layout | | planned: how far nodes move when a few reactions are removed |
 | Scale | | runtime and timeouts are in `results.csv`; not scored yet |
@@ -194,6 +206,11 @@ git clone https://github.com/elixir2026-project22/small-pathway-layout.git .tool
 # ecmapper (GPL-3.0): draft maps from the BRENDA map
 git clone https://github.com/elixir2026-project22/ecmapper.git .tools/ecmapper
 (cd .tools/ecmapper && uv venv --python 3.12 && uv pip install -e ".[draft-map]")
+
+# Open Meta Maps (Atlas match + compose; needs Node and libavoid as in its README)
+git clone https://github.com/elixir2026-project22/Open-Meta-Maps.git .tools/Open-Meta-Maps
+(cd .tools/Open-Meta-Maps && uv venv --python 3.12 && uv pip install -r layout_atlas/requirements.txt \
+  && npm ci --prefix layout_atlas/runtime && .venv/bin/python project.py setup)   # 1.7 GB
 
 # SBMLNetwork: its auto layout (a layout), and its reader for layouts stored in SBML
 mkdir -p .tools/sbmlnetwork && (cd .tools/sbmlnetwork && uv venv --python 3.12 && uv pip install sbmlnetwork==0.5.12 ipython)
