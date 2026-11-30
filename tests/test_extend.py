@@ -184,3 +184,50 @@ def test_native_small_pathway_layout_keeps_the_previous_positions(chain):
     rows = list(check([chain], ["small-pathway-layout"], modes=("native",), scenarios=("tail",), timeout=300))
     assert len(rows) == 1 and not rows[0]["error"], rows
     assert rows[0]["unmoved_share"] == 1.0
+
+
+def test_the_reduced_model_keeps_its_companion_files(chain, tmp_path):
+    """Review: ecmapper reads <stem>.json next to the model (BiGG subsystems); the reduced model must have it too, or
+    the two runs compared are configured differently."""
+    from layout_benchmark.extend import write_reduced
+
+    chain.with_suffix(".json").write_text('{"subsystems": {}}')
+    out = write_reduced(chain, {"r0"}, tmp_path / "reduced" / chain.name)
+    assert out.with_suffix(".json").read_text() == '{"subsystems": {}}'
+
+
+def test_reduced_sbml_drops_references_to_removed_reactions(chain, tmp_path):
+    """Review: an FBC objective or a group member pointing at a removed reaction is left dangling otherwise
+    (libsbml consistency errors; FBA tools may refuse the file)."""
+    from layout_benchmark.extend import write_reduced
+
+    doc = libsbml.readSBMLFromFile(str(chain))
+    doc.enablePackage(libsbml.FbcExtension.getXmlnsL3V1V2(), "fbc", True)
+    doc.enablePackage(libsbml.GroupsExtension.getXmlnsL3V1V1(), "groups", True)
+    doc.setPackageRequired("fbc", False)
+    doc.setPackageRequired("groups", False)
+    fbc = doc.getModel().getPlugin("fbc")
+    fbc.setStrict(False)
+    objective = fbc.createObjective()
+    objective.setId("obj")
+    objective.setType("maximize")
+    fbc.setActiveObjectiveId("obj")
+    for rid in ("r0", "r5"):
+        flux = objective.createFluxObjective()
+        flux.setReaction(rid)
+        flux.setCoefficient(1.0)
+    group = doc.getModel().getPlugin("groups").createGroup()
+    group.setId("subsystem")
+    group.setKind("partonomy")
+    for rid in ("r0", "r5"):
+        group.createMember().setIdRef(rid)
+    rich = tmp_path / "rich.xml"
+    libsbml.writeSBMLToFile(doc, str(rich))
+
+    reduced = libsbml.readSBMLFromFile(str(write_reduced(rich, {"r0"}, tmp_path / "reduced.xml")))
+    model = reduced.getModel()
+    fluxes = [
+        f.getReaction() for o in model.getPlugin("fbc").getListOfObjectives() for f in o.getListOfFluxObjectives()
+    ]
+    members = [m.getIdRef() for g in model.getPlugin("groups").getListOfGroups() for m in g.getListOfMembers()]
+    assert fluxes == ["r5"] and members == ["r5"]

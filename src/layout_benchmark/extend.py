@@ -11,6 +11,7 @@ Both are reproducible from the seed.
 
 import dataclasses
 import random
+import shutil
 import tempfile
 from collections import deque
 from collections.abc import Iterator
@@ -112,8 +113,11 @@ def _tail(links: nx.Graph, target: int, rng: random.Random) -> list[str]:
 
 def write_reduced(source: Path, remove: set[str], out: Path) -> Path:
     """The SBML model at ``source`` without the reactions in ``remove`` and the species no longer in any reaction,
-    written to ``out``. Ids are kept. The SBML Layout package is turned off: the model's own layout would keep glyphs
-    of what was removed."""
+    written to ``out``. Ids are kept. What pointed at a removed element goes too: flux objectives (FBC) and group
+    members (subsystems), so the file stays consistent for tools that read it with an FBA library. The SBML Layout
+    package is turned off: the model's own layout would keep glyphs of what was removed. A companion
+    ``<stem>.json`` (a BiGG JSON, which ecmapper reads for subsystems) is copied next to ``out``, so the reduced
+    model is laid out with the same inputs as the full one."""
     doc = libsbml.readSBMLFromFile(str(source))
     model = doc.getModel()
     for rid in sorted(remove):
@@ -122,15 +126,35 @@ def write_reduced(source: Path, remove: set[str], out: Path) -> Path:
     for r in model.getListOfReactions():
         for refs in (r.getListOfReactants(), r.getListOfProducts(), r.getListOfModifiers()):
             used.update(ref.getSpecies() for ref in refs)
-    for sid in sorted(s.getId() for s in model.getListOfSpecies() if s.getId() not in used):
+    orphans = sorted(s.getId() for s in model.getListOfSpecies() if s.getId() not in used)
+    for sid in orphans:
         model.removeSpecies(sid)
+    _drop_references(model, set(remove) | set(orphans))
     plugin = model.getPlugin("layout")
     if plugin is not None:
         doc.enablePackage(plugin.getURI(), "layout", False)
     out.parent.mkdir(parents=True, exist_ok=True)
     if not libsbml.writeSBMLToFile(doc, str(out)):
         raise RuntimeError(f"could not write {out}")
+    if source.with_suffix(".json").exists():
+        shutil.copyfile(source.with_suffix(".json"), out.with_suffix(".json"))
     return out
+
+
+def _drop_references(model: libsbml.Model, removed: set[str]) -> None:
+    """Flux objectives (FBC) and group members (Groups) that point at a removed reaction or species."""
+    fbc = model.getPlugin("fbc")
+    for objective in fbc.getListOfObjectives() if fbc is not None else []:
+        fluxes = objective.getListOfFluxObjectives()
+        for i in reversed(range(fluxes.size())):
+            if fluxes.get(i).getReaction() in removed:
+                fluxes.remove(i)
+    groups = model.getPlugin("groups")
+    for group in groups.getListOfGroups() if groups is not None else []:
+        members = group.getListOfMembers()
+        for i in reversed(range(members.size())):
+            if members.get(i).getIdRef() in removed:
+                members.remove(i)
 
 
 def compare_extension(reduced: Positions, extended: Positions) -> dict[str, object]:
