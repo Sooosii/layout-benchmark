@@ -167,3 +167,41 @@ def test_elk_gets_the_runs_seed_as_seed_plus_one(tmp_path):
 
     assert drawing(0) == drawing(0)
     assert drawing(0) != drawing(1)
+
+
+def test_sbmlnetwork_drawing_is_read_in_its_own_coordinates(tiny_sbml):
+    """sbmlnet._to_drawing: y turned up, the tool's boxes kept as its own sizes, arcs from the pathway where it has
+    the edge, nodes of other species and empty compartments left out."""
+    from layout_benchmark.graph import MODULATION, PRODUCTION
+    from layout_benchmark.sbmlnet import _to_drawing
+
+    p = read_sbml(tiny_sbml)
+    data = {
+        "nodes": [
+            {"id": "A", "of": "A", "kind": "species", "x": 10, "y": 20, "w": 40, "h": 20},
+            {"id": "A_2", "of": "A", "kind": "species", "x": 90, "y": 20},  # an alias, no size
+            {"id": "r1", "of": "r1", "kind": "reaction", "x": 50, "y": 60},
+            {"id": "E", "of": "E", "kind": "species", "x": 50, "y": 100},
+            {"id": "Z", "of": "not-in-the-model", "kind": "species", "x": 0, "y": 0},
+        ],
+        "edges": [
+            {"source": "A", "target": "r1"},  # in the pathway: its arc
+            {"source": "r1", "target": "A_2"},  # not in the pathway, from a reaction: production
+            {"source": "E", "target": "A"},  # not in the pathway, from a species: modulation
+            {"source": "Z", "target": "r1"},  # Z left out
+        ],
+        "compartments": [
+            {"id": "c", "x": 0, "y": 0, "w": 200, "h": 150},
+            {"id": "empty", "x": 0, "y": 0, "w": 0, "h": 0},
+        ],
+    }
+    d = _to_drawing(p, data)
+    assert set(d.graph) == {"A", "A_2", "r1", "E"}
+    assert d.pos["A"] == (10, -20) and d.pos["r1"] == (50, -60)
+    assert d.graph.nodes["A"]["own_shape"] == "box" and d.graph.nodes["A"]["own_width"] == 40
+    assert "own_width" not in d.graph.nodes["A_2"] and d.graph.nodes["A_2"]["of"] == "A"
+    assert d.graph.edges["A", "r1"]["arc"] == p.graph.edges["A", "r1"].get("arc")
+    assert d.graph.edges["r1", "A_2"]["arc"] == PRODUCTION
+    assert d.graph.edges["E", "A"]["arc"] == MODULATION
+    assert d.graph.number_of_edges() == 3
+    assert d.compartments == {"c": {"box": [0, -150, 200, 0], "label": p.compartments.get("c", "c")}}
