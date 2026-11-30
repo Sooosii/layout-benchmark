@@ -290,3 +290,52 @@ def test_open_meta_maps_extends_with_its_previous_result(chain, tmp_path, monkey
     first_result = Path(first[first.index("--out") + 1]) / "OpenMetaMaps_chain_result.json"
     assert second[second.index("--previous") + 1] == str(first_result)
     assert first[first.index("--out") + 1] != second[second.index("--out") + 1]
+
+
+def _escher_like(nodes, edges):
+    """A drawing as Escher tools give one: drawn ids carry the map's node numbers (``S1@3``), ``of`` the model id."""
+    import networkx as nx
+
+    from layout_benchmark.drawing import Drawing
+
+    g = nx.DiGraph()
+    for did, of, xy in nodes:
+        g.add_node(did, of=of)
+    g.add_edges_from(edges)
+    return Drawing(graph=g, pos={did: xy for did, _, xy in nodes})
+
+
+def test_escher_drawings_are_matched_by_model_node_not_by_map_number():
+    """Found running small-pathway-layout's --previous: the extended map renumbers its nodes (S2@3 becomes S2@4), so
+    drawn ids don't match across the two drawings. Nodes drawn once match by model id; clones by model id and the
+    reactions they are attached to (a cofactor's clone per reaction)."""
+    from layout_benchmark.extend import matched_positions
+
+    reduced = _escher_like(
+        [
+            ("S1@1", "S1", (0, 0)),
+            ("r1", "r1", (5, 0)),
+            ("S2@3", "S2", (10, 0)),
+            ("X@4", "X", (5, 5)),
+            ("r2", "r2", (15, 0)),
+            ("X@6", "X", (15, 5)),
+            ("S3@7", "S3", (20, 0)),
+        ],
+        [("S1@1", "r1"), ("r1", "S2@3"), ("X@4", "r1"), ("S2@3", "r2"), ("X@6", "r2"), ("r2", "S3@7")],
+    )
+    extended = _escher_like(
+        [
+            ("S1@2", "S1", (0, 0)),
+            ("r1", "r1", (5, 0)),
+            ("S2@4", "S2", (10, 0)),
+            ("X@9", "X", (15, 5)),
+            ("X@8", "X", (5, 5)),
+            ("r2", "r2", (15, 0)),
+            ("S3@5", "S3", (20, 0)),
+            ("r3", "r3", (25, 0)),
+        ],
+        [("S1@2", "r1"), ("r1", "S2@4"), ("X@8", "r1"), ("S2@4", "r2"), ("X@9", "r2"), ("r2", "S3@5"), ("S3@5", "r3")],
+    )
+    a, b = matched_positions(reduced, extended)
+    assert set(a) == set(b) - {("r3",)} and len(a) == 7
+    assert all(a[k] == b[k] for k in a)  # nothing moved

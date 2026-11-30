@@ -160,6 +160,41 @@ def _drop_references(model: libsbml.Model, removed: set[str]) -> None:
                 members.remove(i)
 
 
+def matched_positions(first: Drawing, second: Drawing) -> tuple[dict, dict]:
+    """The positions of two drawings of (versions of) one model, keyed so that the same drawn element has the same key
+    in both. Drawn ids don't do: Escher tools number a map's nodes (``S2@3``) and an extended map renumbers them. A
+    model node drawn once in both drawings is keyed by its model id; one drawn more than once in either (clones) by
+    its model id and the model ids of the nodes it is linked to (a cofactor's clone per reaction). Keys that two
+    drawn nodes of one drawing share are ambiguous and left out."""
+
+    def keyed(drawing: Drawing, cloned: set[str]) -> dict:
+        g, out, seen = drawing.graph, {}, set()
+        for node, xy in drawing.pos.items():
+            of = g.nodes[node].get("of", node) if node in g else node
+            if of in cloned:
+                linked = {g.nodes[n].get("of", n) for n in (*g.predecessors(node), *g.successors(node))}
+                key = (of, tuple(sorted(linked)))
+            else:
+                key = (of,)
+            if key in out or key in seen:
+                out.pop(key, None)
+                seen.add(key)
+            else:
+                out[key] = xy
+        return out
+
+    def counts(drawing: Drawing) -> dict[str, int]:
+        c: dict[str, int] = {}
+        for node in drawing.pos:
+            of = drawing.graph.nodes[node].get("of", node) if node in drawing.graph else node
+            c[of] = c.get(of, 0) + 1
+        return c
+
+    a, b = counts(first), counts(second)
+    cloned = {of for of in a.keys() | b.keys() if a.get(of, 0) > 1 or b.get(of, 0) > 1}
+    return keyed(first, cloned), keyed(second, cloned)
+
+
 def compare_extension(reduced: Positions, extended: Positions) -> dict[str, object]:
     """How a drawing of the reduced model and its extension to the full model compare, on the drawn nodes both have
     (``shifts``, as the reproducibility check measures them): ``max_shift`` and ``median_shift`` (fractions of the
@@ -261,7 +296,7 @@ def _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs) -> dic
         if error or second is None:
             row["error"] = error or "no drawing"
             return row
-    row.update(compare_extension(first.pos, second.pos))
+    row.update(compare_extension(*matched_positions(first, second)))
     scored, _, error = run_in_process(_score, (second, full, name), timeout)
     if error or scored is None:
         row["error"] = f"score: {error or 'none'}"

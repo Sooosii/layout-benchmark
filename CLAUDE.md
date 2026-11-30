@@ -51,7 +51,8 @@ with changes (layouts, options, output).
   `rules.is_cofactor`; `random`; `write_reduced`: the SBML without them, flux objectives and group members pointing
   at them dropped, Layout package off, a companion `<stem>.json` copied for ecmapper), laid out, then extended
   (`relayout`: the full model again, same seed; `native`: `NATIVE`, the `--previous` of small-pathway-layout and of
-  Open Meta Maps via `external.*_extended`), compared with `compare_extension` (the shifts are
+  Open Meta Maps via `external.*_extended`), matched by model node (`matched_positions`: Escher drawn ids carry the map's node numbers, which an extended map
+  renumbers; clones keyed by their links), compared with `compare_extension` (the shifts are
   `reproducibility.shifts`, shared with `compare_runs`; `kept_share` is `metrics.kept_in_place` without alignment).
   The `extend` command writes its own table (`COLUMNS`); runs go through `runner.run_in_process`. Not in the report
   yet; `warm`/`pinned` (agreed in #18) come next.
