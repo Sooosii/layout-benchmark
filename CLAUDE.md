@@ -46,6 +46,12 @@ with changes (layouts, options, output).
   run's saved drawings are the first runs (one more run each). Models are read as `run` reads them
   (`runner.model_pathway`: models with an SBGN reference get its SBGN classes and labels, which set node sizes). Two runs, not one
   drawing, so it is not in `metrics.METRICS`.
+- `extend.py`: building on a previous layout (#18): a reduced model (`reactions_to_remove`: `tail`, a connected piece
+  at one end, over reactions sharing a species in at most 4 reactions; `random`; `write_reduced`: the SBML without
+  them, Layout package off), laid out, then extended (`relayout`: the full model again, same seed; `native`: `NATIVE`,
+  small-pathway-layout's `--previous` via `external.small_pathway_layout_extended`), compared with
+  `compare_extension` (the shifts are `reproducibility.shifts`, shared with `compare_runs`). The `extend` command
+  writes its own table (`COLUMNS`); runs go through `runner.run_in_process`. Not in the report yet.
 - `datasets.py`: `fetch` (downloads a manifest's files, GitHub with a token for private repositories) and
   `escher_to_sbml` (models from Escher maps that come without one: the IMD maps).
 - `scripts/gallery_manifest.py`: writes the gallery's entries of `benchmark.yaml` (one-off, run when it changes).

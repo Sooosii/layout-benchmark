@@ -135,7 +135,7 @@ raw values and the median ranks stay.
 | Pathway maps, ours: respect compartments | this package: pathway maps | where the tool draws compartment boxes (the compound cytoscape.js layouts, SBMLNetwork, references): species outside their compartment's box, boxes that overlap without one holding the other (`species_outside_compartment`, `compartments_overlapping`; lower) |
 | Close to the reference | this package: reference (standard measures) | on the model nodes both draw, after alignment: remaining distance (`procrustes`; lower), rank correlation of distances (`distance_correlation`; higher), shared 5 nearest neighbours (`knn_preservation`; higher) |
 | Reproducibility (a hard rule of project 22) | this benchmark: `layout-benchmark reproducibility` (its own table, not a column of `results.csv`; written as `OUT/reproducibility.csv`, the report of OUT shows it: a verdict per model and layout, and per layout in the summary the models reproduced / compared, a mirrored drawing not counted as reproduced) | the same model and seed laid out twice, each run in its own process (with `--against OUT`, the first run is the drawing a benchmark run saved), and the drawn nodes compared in the tool's own coordinates: `verdict` exact (the same coordinates), congruent (the same drawing moved, scaled, turned or mirrored: Procrustes disparity below 1e-6; `mirrored` says whether a cycle comes back the other way round) or differs; how far nodes moved as a share of the drawing's diagonal (`max_shift`, `median_shift`; lower). With `--seeds 0,1,2,...`: each layout once per seed, each drawing compared in the same way with the first seed's (`base_seed`), one row per model, layout and later seed, in a table of its own that the report does not read: how much a drawing depends on its seed (a layout that ignores the seed comes out exact) |
-| Build on a previous layout | | planned: how far nodes move when a few reactions are removed |
+| Build on a previous layout | this benchmark: `layout-benchmark extend` (its own table, `extend.csv`; not in the report yet) | a model with some reactions removed (`tail`: a connected piece at one end; `random`), laid out, then extended to the full model (`relayout`: laid out again with the same seed; `native`: the tool's own way, small-pathway-layout's `--previous`); on the drawn nodes both have, in the tool's own coordinates: `max_shift`, `median_shift` (as the reproducibility check measures them; lower), `unmoved_share` (higher), `procrustes`; and the extended drawing's `score` and hard rules passed |
 | Scale | | runtime and timeouts are in `results.csv`; not scored yet |
 
 Left out for now: stress (a sum over node pairs, not comparable between models) and area per node (it would
@@ -229,6 +229,8 @@ uv run layout-benchmark reproducibility benchmark.yaml -o reproducibility.csv   
 uv run layout-benchmark reproducibility benchmark.yaml --against results/all -o results/all/reproducibility.csv
 # across seeds: each layout once per seed, compared with the first seed's drawing (its own table)
 uv run layout-benchmark reproducibility benchmark.yaml --seeds 0,1,2,3,4 -o seeds.csv
+# building on a previous layout: 20% of the reactions removed, laid out, extended to the full model (its own table)
+uv run layout-benchmark extend benchmark.yaml -o results/all/extend.csv --fraction 0.2 --scenarios tail,random
 ```
 
 `--append` keeps the other models' rows in `results.csv`; with `--layouts`, only those layouts' rows are replaced
