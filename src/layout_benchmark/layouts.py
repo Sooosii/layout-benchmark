@@ -168,7 +168,9 @@ def _cytoscape(algorithm: str, compound: bool = False, reactions: bool = True) -
     their reactants and products; transports stay between the compartments). The compound algorithms expect every
     node in a compartment: left outside, reactions stretch their edges across the picture."""
 
-    def run(pathway: Pathway, seed: int) -> Positions:
+    def run(pathway: Pathway, seed: int, *, previous: Positions | None = None, pin: bool = False) -> Positions:
+        """``previous`` (issue #18): start positions (``randomize: false``); with ``pin`` (fCoSE), those nodes are
+        held by its ``fixedNodeConstraint``. Sent y-down, cytoscape.js's convention."""
         if not (JS_DIR / "node_modules").exists():
             raise RuntimeError(f"cytoscape.js layouts need: cd {JS_DIR} && npm ci")
         g = pathway.graph
@@ -190,6 +192,10 @@ def _cytoscape(algorithm: str, compound: bool = False, reactions: bool = True) -
             ],
             "edges": [{"source": u, "target": v} for u, v in g.edges() if u != v],
         }
+        if previous:
+            payload["positions"] = {n: [x, -y] for n, (x, y) in previous.items() if n in g}
+            if pin:
+                payload["fixed"] = sorted(payload["positions"])
         result = subprocess.run(
             ["node", str(JS_DIR / "layout.mjs")], input=json.dumps(payload), capture_output=True, text=True, check=False
         )

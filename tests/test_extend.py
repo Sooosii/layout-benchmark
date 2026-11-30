@@ -457,3 +457,20 @@ def test_graphviz_neato_pinned_keeps_the_given_shape(tmp_path):
     pos = LAYOUTS["graphviz-neato"](p, 0, previous=given, pin=True)
     r = compare_extension(given, {n: pos[n] for n in given})
     assert r["procrustes"] < 1e-9 and r["kept_share_aligned"] == 1.0
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).parents[1] / "src" / "layout_benchmark" / "js" / "node_modules").exists(),
+    reason="cytoscape.js layouts need npm ci in js/",
+)
+def test_cytoscape_fcose_pinned_keeps_every_given_node(tmp_path):
+    """Issue #18: fCoSE's fixedNodeConstraint keeps the given nodes; positions go to cytoscape.js y-down and come
+    back y-up."""
+    from layout_benchmark.layouts import LAYOUTS
+
+    p = _chain(tmp_path)
+    given = _spaced(p)
+    pos = LAYOUTS["cytoscape-fcose"](p, 0, previous=given, pin=True)
+    assert set(pos) == set(p.graph)
+    for n, (x, y) in given.items():
+        assert pos[n] == pytest.approx((x, y), abs=1e-6), n
