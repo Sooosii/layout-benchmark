@@ -1,7 +1,6 @@
 """Reuse of existing maps: how much of a drawing is kept in place from another (the reference, or a previous map,
 issue #18), and what Open Meta Maps reports about its reuse of curated maps."""
 
-
 from layout_benchmark.external import map_reuse
 from layout_benchmark.metrics import KEPT_TOLERANCE, kept_in_place, reference_similarity
 
