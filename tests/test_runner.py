@@ -104,3 +104,20 @@ def test_run_in_process_returns_the_value_and_reports_errors():
     assert value is None and error == "ValueError: no"
     value, seconds, error = run_in_process(time.sleep, (30,), 1)
     assert value is None and error == "timeout after 1 s" and seconds == 1
+
+
+def test_the_site_index_links_the_api_docs_and_does_not_list_them_as_a_run(tmp_path):
+    """Issue #39: the API docs live in SITE/api/ (published by the docs workflow); the landing page links them and
+    lists only the runs."""
+    from layout_benchmark.__main__ import write_site_index
+
+    for folder in ("all", "api"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "index.html").write_text("page")
+    (tmp_path / "not-a-run").mkdir()
+    write_site_index(tmp_path)
+    page = (tmp_path / "index.html").read_text()
+    assert '<a href="api/index.html">API docs</a>' in page
+    assert '<li><a href="all/index.html">all</a></li>' in page
+    assert '<li><a href="api/' not in page and "not-a-run" not in page
+    assert (tmp_path / ".nojekyll").exists()

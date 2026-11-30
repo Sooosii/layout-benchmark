@@ -310,7 +310,6 @@ def publish(out, site, name):
     """Copy the run in OUT into SITE (a folder for GitHub Pages) as SITE/<name>/: the pictures, positions and
     results, with a report without local-file links; SITE/index.html lists the runs."""
     import shutil
-    from html import escape
 
     from .report import write_report
 
@@ -332,17 +331,29 @@ def publish(out, site, name):
         shutil.copy(out / "reproducibility.csv", dest / "reproducibility.csv")
     write_results(dest, public_rows)
     write_report(dest, rows, local=False)
-    runs = sorted(p.name for p in site.iterdir() if (p / "index.html").exists())
+    write_site_index(site)
+    click.echo(f"site: {site / 'index.html'}")
+
+
+DOCS_FOLDER = "api"  # the API docs in the site, published by .github/workflows/docs.yml, not by publish
+
+
+def write_site_index(site: Path) -> None:
+    """SITE/index.html: the runs in SITE (each folder with an index.html, except the API docs) and links to the
+    code and the API docs."""
+    from html import escape
+
+    runs = sorted(p.name for p in site.iterdir() if p.name != DOCS_FOLDER and (p / "index.html").exists())
     items = "".join(f'<li><a href="{escape(r)}/index.html">{escape(r)}</a></li>' for r in runs)
     (site / "index.html").write_text(
         "<!doctype html><meta charset=utf-8><title>Layout benchmark</title>"
         "<style>body{font-family:system-ui,sans-serif;margin:24px}</style>"
         "<h1>Layout benchmark</h1><p>BioHackathon Europe 2026, project 22 (Open Pathway Maps). "
-        '<a href="https://github.com/elixir2026-project22/layout-benchmark">Code</a>.</p>'
+        '<a href="https://github.com/elixir2026-project22/layout-benchmark">Code</a> · '
+        f'<a href="{DOCS_FOLDER}/index.html">API docs</a>.</p>'
         f"<ul>{items}</ul>"
     )
     (site / ".nojekyll").write_text("")
-    click.echo(f"site: {site / 'index.html'}")
 
 
 @main.command()

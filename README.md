@@ -15,6 +15,67 @@ of project 22's pathway layout scorer's combined score).
 > with the pathway layout scorer's combined score. Planned: SBML Layout + Render output per layout, cofactor clones and
 > a split by pathway.
 
+Contents: [Setup](#setup) · [Input](#input) · [Layouts](#layouts) · [Metrics](#metrics) · [Output](#output) ·
+[Usage](#usage) · [Adding a layout, a model or a metric](#adding-a-layout-a-model-or-a-metric) · [Licence](#licence)
+
+## Setup
+
+Requirements: [uv](https://docs.astral.sh/uv/), Graphviz (for `pygraphviz`) and Node.js (for the cytoscape.js,
+graphology and Reagraph layouts).
+
+```bash
+uv sync --extra tests                       # the Python environment (.venv), from uv.lock
+(cd src/layout_benchmark/js && npm ci)      # cytoscape.js, graphology, Reagraph (package-lock.json)
+uv run pytest
+```
+
+External tools run in their own environments under `.tools/` (not tracked):
+
+```bash
+# MetaCarto 2 (CC BY 4.0)
+git clone --depth 1 --branch v2.0.0 https://github.com/forxhunter/MetaCarto.git .tools/MetaCarto
+(cd .tools/MetaCarto && uv venv --python 3.12 && uv pip install -e .)
+
+# sbml2map (the project's own tool)
+git clone https://github.com/elixir2026-project22/sbml2map.git .tools/sbml2map
+(cd .tools/sbml2map && uv venv --python 3.12 && uv pip install -r requirements-layout.txt -r requirements-escher.txt)
+
+# automatic_layout_following_our_rules (the project's layout rules)
+git clone https://github.com/elixir2026-project22/automatic_layout_following_our_rules.git .tools/automatic_layout_following_our_rules
+(cd .tools/automatic_layout_following_our_rules && uv venv --python 3.12 && uv pip install networkx numpy matplotlib)
+
+# small-pathway-layout (Anja Tietz; pathway-sized maps)
+git clone https://github.com/elixir2026-project22/small-pathway-layout.git .tools/small-pathway-layout
+(cd .tools/small-pathway-layout && uv sync)
+
+# ecmapper (GPL-3.0): draft maps from the BRENDA map
+git clone https://github.com/elixir2026-project22/ecmapper.git .tools/ecmapper
+(cd .tools/ecmapper && uv venv --python 3.12 && uv pip install -e ".[draft-map]")
+
+# Open Meta Maps (Atlas match + compose; needs Node and libavoid as in its README)
+git clone https://github.com/elixir2026-project22/Open-Meta-Maps.git .tools/Open-Meta-Maps
+(cd .tools/Open-Meta-Maps && uv venv --python 3.12 && uv pip install -r layout_atlas/requirements.txt \
+  && npm ci --prefix layout_atlas/runtime && .venv/bin/python project.py setup)   # 1.7 GB
+
+# SBMLNetwork: its auto layout (a layout), and its reader for layouts stored in SBML
+mkdir -p .tools/sbmlnetwork && (cd .tools/sbmlnetwork && uv venv --python 3.12 && uv pip install sbmlnetwork==0.5.12 ipython)
+```
+
+Each tool is optional: without it, its layout reports an error. To update one, `git pull` in its folder and run
+its layout again (below).
+
+### Quick start
+
+```bash
+uv run layout-benchmark fetch benchmark.yaml                     # 1. download the models into data/<set>/
+uv run layout-benchmark run benchmark.yaml -o results/all        # 2. lay out (hours on the big models)
+uv run layout-benchmark score results/all --manifest benchmark.yaml --jobs 6   # 3. the metrics
+uv run layout-benchmark publish results/all results/site --name all   # 4. a copy for GitHub Pages (no local paths)
+```
+
+The report is then in `results/all/index.html` (per model) and `results/all/summary.html` (per layout); the
+commands for part of a run, redrawing and reproducibility are under [Usage](#usage).
+
 ## Input
 
 All inputs are listed, with where they come from, in [`benchmark.yaml`](benchmark.yaml) (see Usage).
@@ -71,11 +132,17 @@ a fixed seed and a timeout (300 s); a timeout kills the layout with the tools it
 
 What the tools draw is kept as is: the pathway-specific tools write Escher maps, read back with their clones (a
 metabolite or reaction drawn more than once) and edge routes; SBMLNetwork's and cytoscape.js's compartment boxes
-are kept. Known limits:
+are kept.
+
+### Known limits
+
 - MetaCarto, sbml2map and ecmapper read the model as a metabolic network and leave out species that are only
   modifiers (enzymes, regulators). sbml2map also leaves out inorganic species (water, protons, O2, CO2, phosphate,
   ammonium) and the reactions with nothing else, fails on variable stoichiometry (the PSS models), and its
-  optimisation stops at a time limit, so its result can depend on the machine's speed.
+  optimisation stops at a time limit (`--time-limit`, 60 s), so its result can depend on the machine's speed.
+  (sbml2map replaced sbml2escher on 2026-11-11, when that repository went away: same options and output.)
+- MetaCarto ignores the model's SBML Layout (the same map without it). It needs flux bounds for pFBA and otherwise
+  falls back to `--no-fba`.
 - Open Meta Maps needs its Atlas DB, Node layout backend and libavoid routers (`project.py setup`); coverage
   depends on Atlas matches, so some model nodes may be left out. Its job process pins `PYTHONHASHSEED=0`
   (the benchmark still sets the parent tool env from the run seed). It reuses the layout of curated maps, by design,
@@ -88,9 +155,11 @@ are kept. Known limits:
   8% by chance); on the urea cycle 91% came from other maps (Reactome, Human-GEM), and 5% of the reference is kept.
 - small-pathway-layout runs with its defaults: it refuses models of more than 150 reactions (an error row), and
   doesn't draw modifiers, protons, exchange reactions or biomass and other pseudo-reactions (it draws those as small
-  drains, which aren't read). It merges species that share a name or annotation.
+  drains, which aren't read). It merges species that share a name or annotation (`--no-name-match` would turn
+  the name part off), and ignores the seed (deterministic). Not used outside `layout-benchmark extend` (its native mode): its `--previous` (extend an existing map,
+  [#18](https://github.com/elixir2026-project22/layout-benchmark/issues/18)) and `--notation sbgn`.
 - automatic_layout_following_our_rules writes cofactors inside the reaction boxes instead of drawing them as nodes (our
-  pictures don't show that text). It doesn't write a drawing that breaks its own rules; the benchmark runs it with
+  pictures don't show that text). It ignores the seed and is slow on large models in one drawing. It doesn't write a drawing that breaks its own rules; the benchmark runs it with
   `--write-failing` ([its PR #3](https://github.com/elixir2026-project22/automatic_layout_following_our_rules/pull/3)),
   so such drawings are shown (the picture doesn't say which of its rules failed).
 - ecmapper draws only the reactions it can match to the BRENDA map (by EC number, or added next to matched ones),
@@ -136,19 +205,34 @@ doesn't apply, "labels at fixed positions" never). Next to it, the hard rules pa
 over the models a layout drew (failed runs left out: see "laid out") and the median share of hard rules passed. The
 raw values and the median ranks stay.
 
-| What it checks | Source | Metric (column; better) |
+An overview of the columns (better: lower or higher; the rest are not ranked). What each one measures, its source
+and how it is calculated are on the report's summary page
+(<https://elixir2026-project22.github.io/layout-benchmark/all/summary.html>), from `metrics.METRICS`.
+
+| What it checks | Source | Columns (better) |
 |---|---|---|
-| Avoid crossings | gdMetriX | edge crossings (`crossings`; lower), against an estimated maximum (`crossing_density`; higher), angles at crossings (`crossing_angular_resolution`; higher) |
-| Even lines and angles | gdMetriX (edge lengths: its definition, our code on the drawn polylines) | deviation from the mean drawn edge length (`edge_length_deviation`; lower); smallest angle at a node against the ideal (`angular_resolution`, a deviation; lower); horizontal and vertical pieces (`edge_orthogonality`; higher) |
-| Shape | gdMetriX | shorter / longer side (`aspect_ratio`), nodes spread over the four quadrants (`homogeneity`), one main flow direction (`coherence_to_average_flow`), visual symmetry (`visual_symmetry`, up to 300 nodes); no direction, not ranked |
-| Pathway maps: the project's hard rules | layout rules of project 22, computed by this benchmark (`rules.py`); `participant_consistency` this benchmark's | cycles look like cycles: main metabolite cycles (`rule_cycles`) and the share drawn as a closed loop in cycle order (`rule_cycles_closed`; higher); cofactors drawn as clones: cofactors drawn once for several reactions (`rule_cofactor_hubs`; lower); no crossings: per line, skipping lines that share an end (`rule_crossings_per_line`; lower); no line through a node: lines through a species node (`rule_lines_through_nodes`; lower); consistent placement: inputs and outputs at least 120 degrees apart (`rule_opposite_share`; higher), modifiers beside the flow (`rule_modifiers_beside`; higher), and ours, by the direction each edge leaves the reaction (`participant_consistency`; higher: a reaction drawn as a corner, as sbml2map's grid routes do, scores 0); aspect ratio: width / height of the drawn nodes (`rule_aspect`; not ranked) |
-| Pathway maps: the project's soft rules | layout rules of project 22, computed by this benchmark; overlaps this benchmark's | avoid long lines: longest / median line (`rule_longest_over_median`; lower); avoid bends: turns over 25 degrees per line (`rule_bends_per_line`; lower); density: node area / extent (`rule_density`; not ranked); no overlapping nodes: node pairs that overlap and the overlap area (`overlapping_pairs`, `overlap_area_share`; lower), with the tool's own node sizes: the sizes Graphviz and cytoscape.js are given, Escher's circles, Reagraph's spheres, noverlap's circles, SBMLNetwork's and the references' glyphs; empty where a tool has no node sizes in its own units (igraph, networkx, plain ForceAtlas2) |
-| Pathway maps, ours: draw the whole model | this package: pathway maps | share of species and of reactions drawn (`species_drawn`, `reactions_drawn`; higher); drawn nodes per model node (`drawn_per_node`: clones) |
-| Pathway maps, ours: respect compartments | this package: pathway maps | where the tool draws compartment boxes (the compound cytoscape.js layouts, SBMLNetwork, references): species outside their compartment's box, boxes that overlap without one holding the other (`species_outside_compartment`, `compartments_overlapping`; lower) |
-| Close to the reference | this package: reference (standard measures) | on the model nodes both draw, after alignment: remaining distance (`procrustes`; lower), rank correlation of distances (`distance_correlation`; higher), shared 5 nearest neighbours (`knn_preservation`; higher); the share of the reference drawn as it is there, after a uniform scale and a translation (`reference_kept`: the largest part kept under one scale and translation, within 1% of the reference's diagonal; not ranked, a note on copying) |
-| Reproducibility (a hard rule of project 22) | this benchmark: `layout-benchmark reproducibility` (its own table, not a column of `results.csv`; written as `OUT/reproducibility.csv`, the report of OUT shows it: a verdict per model and layout, and per layout in the summary the models reproduced / compared, a mirrored drawing not counted as reproduced) | the same model and seed laid out twice, each run in its own process (with `--against OUT`, the first run is the drawing a benchmark run saved), and the drawn nodes compared in the tool's own coordinates: `verdict` exact (the same coordinates), congruent (the same drawing moved, scaled, turned or mirrored: Procrustes disparity below 1e-6; `mirrored` says whether a cycle comes back the other way round) or differs; how far nodes moved as a share of the drawing's diagonal (`max_shift`, `median_shift`; lower). With `--seeds 0,1,2,...`: each layout once per seed, each drawing compared in the same way with the first seed's (`base_seed`), one row per model, layout and later seed, in a table of its own that the report does not read: how much a drawing depends on its seed (a layout that ignores the seed comes out exact) |
-| Build on a previous layout | this benchmark: `layout-benchmark extend` (its own table, `extend.csv`; not in the report yet) | a model with some reactions removed (`tail`: a connected piece at one end, not linked through hubs or the project's cofactors; `random`), laid out, then extended to the full model (`relayout`: laid out again with the same seed; `native`: the tool's own way, the `--previous` of small-pathway-layout and of Open Meta Maps); on the nodes both drawings have (matched by model node, a clone by what it is linked to: Escher maps renumber their nodes), in the tool's own coordinates: `max_shift`, `median_shift` (as the reproducibility check measures them; lower), `kept_share` (`metrics.kept_in_place`: within 1% of the diagonal; higher), `kept_share_aligned` (the same after one uniform scale and translation: a map kept but moved as a whole), `procrustes`; and the extended drawing's `score` and hard rules passed |
+| Avoid crossings | gdMetriX | `crossings` (lower), `crossing_density` (higher), `crossing_angular_resolution` (higher) |
+| Even lines and angles | gdMetriX | `edge_length_deviation` (lower), `angular_resolution` (lower), `edge_orthogonality` (higher) |
+| Shape | gdMetriX | `aspect_ratio`, `homogeneity`, `coherence_to_average_flow`, `visual_symmetry` (up to 300 nodes) |
+| Pathway maps: project 22's hard rules | `rules.py` (`participant_consistency`: ours) | `rule_cycles`, `rule_cycles_closed` (higher), `rule_cofactor_hubs` (lower), `rule_crossings_per_line` (lower), `rule_lines_through_nodes` (lower), `rule_opposite_share` (higher), `rule_modifiers_beside` (higher), `participant_consistency` (higher), `rule_aspect` |
+| Pathway maps: project 22's soft rules | `rules.py` (overlaps: ours) | `rule_longest_over_median` (lower), `rule_bends_per_line` (lower), `rule_density`, `overlapping_pairs` and `overlap_area_share` (lower; with the tool's own node sizes, empty where it has none) |
+| Pathway maps, ours: the whole model drawn | this package | `species_drawn`, `reactions_drawn` (higher), `drawn_per_node` (clones) |
+| Pathway maps, ours: compartments | this package | `species_outside_compartment`, `compartments_overlapping` (lower), where the tool draws compartment boxes |
+| Close to the reference | this package | `procrustes` (lower), `distance_correlation` (higher), `knn_preservation` (higher), `reference_kept` (the share of the reference drawn as it is there, within 1% of its diagonal; not ranked) |
+| Reproducibility (a hard rule of project 22) | `layout-benchmark reproducibility` (its own table) | `verdict`, `max_shift`, `median_shift` (lower) |
+| Build on a previous layout | `layout-benchmark extend` (its own table, `extend.csv`; not in the report yet) | `max_shift`, `median_shift` (lower), `kept_share` (`metrics.kept_in_place`, within 1% of the diagonal; higher), `kept_share_aligned` (the same after one uniform scale and translation), `procrustes`, the extended drawing's `score` and `hard_passed` |
 | Scale | | runtime and timeouts are in `results.csv`; not scored yet |
+
+**Reproducibility** has its own table, `OUT/reproducibility.csv`, which the report of OUT shows (a verdict per model
+and layout; per layout in the summary, the models reproduced / compared, a mirrored drawing not counted as
+reproduced). The same model and seed are laid out twice, each run in its own process (with `--against OUT`, the
+first run is the drawing a benchmark run saved), and the drawn nodes compared in the tool's own coordinates:
+`verdict` exact (the same coordinates), congruent (the same drawing moved, scaled, turned or mirrored: Procrustes
+disparity below 1e-6; `mirrored` says whether a cycle comes back the other way round) or differs; `max_shift` and
+`median_shift` as a share of the drawing's diagonal. With `--seeds 0,1,2,...`, each layout runs once per seed and
+each drawing is compared in the same way with the first seed's (`base_seed`): one row per model, layout and later
+seed, in a table of its own that the report does not read, saying how much a drawing depends on its seed (a layout
+that ignores the seed comes out exact).
 
 Left out for now: stress (a sum over node pairs, not comparable between models) and area per node (it would
 depend on our drawing scale).
@@ -173,62 +257,7 @@ per layout and metric the median rank over the models (all, or one set: 1 = the 
 share the mean rank), with the number of models ranked, the models laid out and the median time, and the table of
 the metrics.
 
-## Setup
-
-Requirements: [uv](https://docs.astral.sh/uv/), Graphviz (for `pygraphviz`) and Node.js (for the cytoscape.js,
-graphology and Reagraph layouts).
-
-```bash
-uv sync --extra tests                       # the Python environment (.venv), from uv.lock
-(cd src/layout_benchmark/js && npm ci)      # cytoscape.js, graphology, Reagraph (package-lock.json)
-uv run pytest
-```
-
-External tools run in their own environments under `.tools/` (not tracked):
-
-```bash
-# MetaCarto 2 (CC BY 4.0)
-git clone --depth 1 --branch v2.0.0 https://github.com/forxhunter/MetaCarto.git .tools/MetaCarto
-(cd .tools/MetaCarto && uv venv --python 3.12 && uv pip install -e .)
-
-# sbml2map (the project's own tool)
-git clone https://github.com/elixir2026-project22/sbml2map.git .tools/sbml2map
-(cd .tools/sbml2map && uv venv --python 3.12 && uv pip install -r requirements-layout.txt -r requirements-escher.txt)
-
-# automatic_layout_following_our_rules (the project's layout rules)
-git clone https://github.com/elixir2026-project22/automatic_layout_following_our_rules.git .tools/automatic_layout_following_our_rules
-(cd .tools/automatic_layout_following_our_rules && uv venv --python 3.12 && uv pip install networkx numpy matplotlib)
-
-# small-pathway-layout (Anja Tietz; pathway-sized maps)
-git clone https://github.com/elixir2026-project22/small-pathway-layout.git .tools/small-pathway-layout
-(cd .tools/small-pathway-layout && uv sync)
-
-# ecmapper (GPL-3.0): draft maps from the BRENDA map
-git clone https://github.com/elixir2026-project22/ecmapper.git .tools/ecmapper
-(cd .tools/ecmapper && uv venv --python 3.12 && uv pip install -e ".[draft-map]")
-
-# Open Meta Maps (Atlas match + compose; needs Node and libavoid as in its README)
-git clone https://github.com/elixir2026-project22/Open-Meta-Maps.git .tools/Open-Meta-Maps
-(cd .tools/Open-Meta-Maps && uv venv --python 3.12 && uv pip install -r layout_atlas/requirements.txt \
-  && npm ci --prefix layout_atlas/runtime && .venv/bin/python project.py setup)   # 1.7 GB
-
-# SBMLNetwork: its auto layout (a layout), and its reader for layouts stored in SBML
-mkdir -p .tools/sbmlnetwork && (cd .tools/sbmlnetwork && uv venv --python 3.12 && uv pip install sbmlnetwork==0.5.12 ipython)
-```
-
-Each tool is optional: without it, its layout reports an error. To update one, `git pull` in its folder and run
-its layout again (below).
-
 ## Usage
-
-The full cycle:
-
-```bash
-uv run layout-benchmark fetch benchmark.yaml                     # 1. download the models into data/<set>/
-uv run layout-benchmark run benchmark.yaml -o results/all        # 2. lay out (hours on the big models)
-uv run layout-benchmark score results/all --manifest benchmark.yaml --jobs 6   # 3. the metrics
-uv run layout-benchmark publish results/all results/site --name all   # 4. a copy for GitHub Pages (no local paths)
-```
 
 Partial runs and redrawing:
 
@@ -274,7 +303,8 @@ gallery changes). Models given as plain files are grouped by their folder, with 
 `<model>.escher.json` next to a model as its reference.
 
 The layouts run locally; the published report is only the result, on the `gh-pages` branch:
-<https://elixir2026-project22.github.io/layout-benchmark/>.
+<https://elixir2026-project22.github.io/layout-benchmark/>. The API docs are built from `doc/` on every push to
+`main` and published next to it: <https://elixir2026-project22.github.io/layout-benchmark/api/>.
 
 ## Adding a layout, a model or a metric
 
@@ -288,7 +318,7 @@ The layouts run locally; the published report is only the result, on the `gh-pag
   `METRICS` (column, label, group, direction, what it measures, source, how it is calculated): the report's tables
   and summary take their columns from it. Then `score` on everything.
 
-Step-by-step notes are in `CLAUDE.md` ("How to add").
+Step by step: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Licence
 

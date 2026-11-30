@@ -88,7 +88,8 @@ with changes (layouts, options, output).
      empty for nodes on one line).
   3. `uv run layout-benchmark publish results/all results/site --name all`: a copy without local paths.
   4. Publish: `results/site` copied over a worktree of the `gh-pages` branch and committed as a normal commit (a
-     force-push that would replace the branch's history is refused); only on the user's go-ahead.
+     force-push that would replace the branch's history is refused); only on the user's go-ahead. Leave `api/`
+     there as it is: the API docs, published by `.github/workflows/docs.yml` on every push to main (#39).
 - `results.csv` is written after every model, so a stopped run keeps everything that finished. Each command
   reads it once (`runner.read_results`) and rewrites it whole (`runner.write_results`: a temporary file, then put in
   its place, so a stop while writing leaves the previous table), so only one command per OUT folder at a time
@@ -98,59 +99,8 @@ with changes (layouts, options, output).
 
 ## How to add
 
-Results are local: after each addition, update `results/all` with the commands below (one command per folder at a
-time), check the report, and publish only on the user's go-ahead.
-
-**A layout**
-1. A function `(pathway, seed) -> positions or Drawing`: positions `{node id: (x, y)}` (y up, the tool's own
-   units), or a `Drawing` when the tool draws more (clones, routes, compartment boxes, its own node sizes as
-   `own_width`/`own_height`/`own_shape`). Library or cytoscape.js layouts in `layouts.py` (the `_graphviz`,
-   `_igraph`, `_networkx`, `_cytoscape` factories; a new cytoscape.js extension also in `js/package.json` and
-   `js/layout.mjs`). A tool with its own environment: clone it into `.tools/<folder>/` with its own uv `.venv`, a
-   function in `external.py`; a tool writing Escher maps goes through `_run_tool(folder, args, out_glob, pathway)`
-   (`sbml2map()` is the shortest example), anything else is read into a `Drawing` (as `sbmlnet.py` does).
-   Keep the tool's output as is: no rescaling or rerouting (see Decisions).
-2. One `LayoutSpec(name, run, group, link, sizes, tool, packages)` in `REGISTRY`, at its place in the expected order:
-   `sizes` "given" (we give it node sizes and it lays out around them), "escher" (Escher circles), or None (its
-   `Drawing` carries its sizes, or it has none); `tool`: the `.tools/` folder, or None (then the per-layout test
-   runs it; it needs no other change); `packages`: the libraries whose versions are recorded with each run
-   (`"py:<name>"`, `"npm:<name>"`; a `.tools/` tool's own version comes from `tool`).
-3. README: a row in the Layouts table, setup commands under Setup for an external tool, its limits (what it leaves
-   out) under Layouts; CLAUDE.md: the tool under Code and Known tool limits.
-4. `uv run pytest`; then `run benchmark.yaml -o results/all --append --layouts <name>` (the other layouts' rows and
-   the references are kept) and `score results/all --manifest benchmark.yaml --layouts <name> --jobs 6`.
-
-**A model (or a set of models)**
-1. An entry in `benchmark.yaml` (format in `manifest.py`'s docstring): in an existing set, or a new set with
-   `name`, `description`, `credit` and `licence` (check the source's licence page in full first: whatever is in
-   the manifest is published). A model is a URL, a GitHub glob, a local path, or an entry (`name`, `url`,
-   `reference`, `files`, `page`). References: per model (`reference:` URL), per set (`"{stem}.sbgn"`,
-   `"{stem}.escher.json"`, `layout` for the model's own SBML Layout, or one shared file with `reference_kind`);
-   Escher maps without SBML: `convert: escher`.
-2. A new reference format: a reader in `reference.py` returning a `Drawing` matched to the model's ids (as
-   `brenda_map_drawing`), a `reference_kind` in `manifest.py` (and `SHARED_REFERENCES` if one file serves a whole
-   set), and a test.
-3. `uv run layout-benchmark fetch benchmark.yaml` (downloads, updates `data/manifest.lock.json`; data_shared needs
-   the GitHub token); `run benchmark.yaml -o results/all --append --only <names>`, then
-   `score results/all --manifest benchmark.yaml --only <names> --jobs 6`. Leave out models too large to lay out
-   (the whole PSS, Human2, CKN: hours per layout, mostly timeouts).
-4. README: the Input section (sources, references, licences); CLAUDE.md: Licences under Decisions.
-
-**A metric**
-1. A function in `metrics.py` on the drawing as shown (`Drawing` in the tool's own coordinates; `segment_graph`
-   for routes as drawn, `stub_graph` for angles at nodes, `own_sizes` for node sizes); use gdMetriX where it has
-   the metric. Return None where it doesn't apply (no boxes, no sizes), never a made-up value; nothing that
-   depends on our common picture scale.
-2. Call it from `all_metrics` (or `general_metrics`), and add a `Metric(column, label, group, better,
-   description, source, how)` to `METRICS`, next to the metrics of its source (the report's header bands follow
-   that order): `better` "lower"/"higher" ranks it in the summary and marks the best value, None shows it unranked;
-   `source` a key of `SOURCES` (gdMetriX, its definition in our code, our pathway-map metrics, the comparison with
-   the reference); `how` how it is calculated, precisely (shown on the summary page). The report's tables and
-   summary take their columns from `METRICS`, so nothing else changes there.
-3. A test with a drawing whose value is known; the README Metrics table (rule, metric, column, direction) and, for
-   a decision about it, Decisions below.
-4. `score results/all --manifest benchmark.yaml --jobs 6` (all drawings: the new column for every model; about
-   an hour with `--jobs 6`), then check the report.
+Step by step, for a layout, a model or a metric: [`CONTRIBUTING.md`](CONTRIBUTING.md). Keep it in step with the
+code and the decisions below.
 
 ## Decisions (from the project lead)
 
@@ -220,24 +170,11 @@ time), check the report, and publish only on the user's go-ahead.
   which copy data_shared holds is unconfirmed). Mycoplasma: The SEED 2013 (site gone), licence not stated (Sébastien
   Moretti). A model's own `credit`/`licence` in the manifest win over its set's.
 
-## Known tool limits
+## Tool notes
 
-- MetaCarto (COBRApy) and sbml2map (its own SBML reader) read models as metabolic networks: species that are
-  only modifiers (enzymes, regulators) aren't drawn; sbml2map also leaves out inorganic species (water, protons,
-  O2, CO2, phosphate, ammonium) and reactions with nothing else. MetaCarto ignores SBML Layout (checked: same
-  result without it).
-- sbml2map replaced sbml2escher (2026-11-11: the sbml2escher repository is gone; same options and output). Its
-  optimisation stops at a time limit (`--time-limit`, 60 s), so results can depend on the machine's speed.
-- ecmapper draws only what it matches to the BRENDA map; subsystems it sets aside go to a separate map (not read);
-  `--split` (several maps without common coordinates) isn't used. automatic_layout_following_our_rules writes cofactors
-  inside reaction boxes (fewer nodes placed), is slow on large models in one drawing, and ignores the seed. It refuses
-  drawings that break its rules; we pass `--write-failing` (its PR #3) so they are shown.
-- small-pathway-layout (Anja Tietz) runs with its defaults: more than 150 reactions refused (`--max-reactions`);
-  modifiers, protons, exchange reactions and pseudo-reactions (biomass: small drains, not read) not drawn; species
-  merged by name or annotation (`--no-name-match` would keep the name part off). Deterministic (seed ignored). Its
-  Escher map keeps the SBML ids (since its c3f77d8; before, most metabolites didn't match the model). Not used: its
-  `--previous` outside `extend` (where it is the native mode, #18) and `--notation sbgn`. Don't take models from its `examples/`
-  (an IMD map not cleared for publishing, PSS data).
+The tools' known limits (what each leaves out, which ignore the seed, timeouts) are listed once, in the README
+(Layouts, Known limits); update that list when a tool changes. Implementation notes that go with them:
+
 - Open Meta Maps (`open-meta-maps`) runs `project.py compose --gem … --out … --source-paths` under
   `.tools/Open-Meta-Maps` and reads the Escher JSON. Needs Atlas DB / Node / libavoid (`project.py setup`). Coverage
   follows Atlas matches (unmatched nodes may be absent). Its job process pins `PYTHONHASHSEED=0`; the parent tool
@@ -255,8 +192,8 @@ time), check the report, and publish only on the user's go-ahead.
   (not reproducible). Default seed 0 = ELK seed 1 = the drawings from before (Soroush found it in #22: every run used
   seed 1). Force, layered and stress use the seed (so across seeds they now differ), mrtree doesn't. Don't pass the
   seed unchanged and don't make 0 reach ELK.
-- sbml2map fails on variable stoichiometry (the PSS models). MetaCarto needs flux bounds for pFBA and falls back
-  to `--no-fba`.
+- small-pathway-layout: its Escher map keeps the SBML ids (since its c3f77d8; before, most metabolites didn't match
+  the model). Don't take models from its `examples/` (an IMD map not cleared for publishing, PSS data).
 - The compound layouts (`*-compartments`, iVis-at-Bilkent) expect every node in a compartment; reactions (which
   SBML doesn't put in compartments, except an optional Level 3 attribute) get the compartment of their reactants
   and products (`graph.reaction_compartment`; the `reactions` option of `_cytoscape`), transports none.
