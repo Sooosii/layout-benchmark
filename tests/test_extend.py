@@ -352,3 +352,46 @@ def test_a_translated_map_is_kept_after_alignment():
     r = compare_extension(reduced, extended)
     assert r["kept_share"] == 0.0 and r["kept_share_aligned"] == 1.0
     assert COLUMNS.index("kept_share_aligned") == COLUMNS.index("kept_share") + 1
+
+
+def _previous_without(pathway, missing):
+    """Hand-made positions for every node but ``missing``, on a 60 x 80 box (diagonal 100)."""
+    nodes = sorted(n for n in pathway.graph if n not in missing)
+    return {n: (60.0 * (i % 4) / 3, 80.0 * (i // 4) / ((len(nodes) - 1) // 4)) for i, n in enumerate(nodes)}
+
+
+def _near(a, b, distance):
+    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5 <= distance
+
+
+def test_start_positions_keep_the_previous_and_place_new_next_to_neighbours(chain):
+    from layout_benchmark.extend import start_positions
+
+    p = read_sbml(chain)
+    previous = _previous_without(p, {"r9", "S10"})
+    start = start_positions(p, previous, seed=0)
+    assert set(start) == set(p.graph)
+    assert all(start[n] == previous[n] for n in previous)
+    mean = tuple((previous["S9"][i] + previous["X"][i]) / 2 for i in (0, 1))
+    assert _near(start["r9"], mean, 5.0)  # wave 1: S9 and X placed; 5% of the diagonal (100)
+    assert _near(start["S10"], start["r9"], 5.0)  # wave 2: next to r9
+
+
+def test_start_positions_are_deterministic_for_the_seed(chain):
+    from layout_benchmark.extend import start_positions
+
+    p = read_sbml(chain)
+    previous = _previous_without(p, {"r9", "S10"})
+    assert start_positions(p, previous, seed=0) == start_positions(p, previous, seed=0)
+    assert start_positions(p, previous, seed=0)["r9"] != start_positions(p, previous, seed=1)["r9"]
+
+
+def test_a_new_part_with_no_placed_neighbour_starts_near_the_centroid(tmp_path):
+    from layout_benchmark.extend import start_positions
+
+    reactions = [(f"r{i}", [f"S{i}"], [f"S{i + 1}"], []) for i in range(10)] + [("z0", ["Z0"], ["Z1"], [])]
+    p = read_sbml(make_sbml(tmp_path / "parts.xml", reactions))
+    previous = _previous_without(p, {"z0", "Z0", "Z1"})
+    centroid = tuple(sum(xy[i] for xy in previous.values()) / len(previous) for i in (0, 1))
+    start = start_positions(p, previous, seed=0)
+    assert all(_near(start[n], centroid, 10.0) for n in ("z0", "Z0", "Z1"))

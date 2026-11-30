@@ -10,6 +10,7 @@ Both are reproducible from the seed.
 """
 
 import dataclasses
+import math
 import random
 import shutil
 import tempfile
@@ -59,6 +60,7 @@ COLUMNS = [
     "seconds_extended",
     "error",
 ]
+START_OFFSET = 0.05  # a new node's start: within this share of the previous drawing's diagonal of its anchor
 LINKING_MAX_REACTIONS = 4  # a species in more reactions (a hub) doesn't link them for ``tail``; nor a listed cofactor
 
 
@@ -307,3 +309,31 @@ def _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs) -> dic
     else:
         row["score"], row["hard_passed"] = scored
     return row
+
+
+def start_positions(pathway: Pathway, previous: Positions, seed: int) -> Positions:
+    """Where every node of the full model starts when a layout builds on the reduced drawing (``warm``, ``pinned``):
+    a node of ``previous`` where it was; a new node next to its placed neighbours (their mean), in waves, so a new
+    piece grows outward from where it attaches; a new part linked to nothing placed, near ``previous``' centroid.
+    Each new node is offset from its anchor by up to ``START_OFFSET`` of the diagonal, drawn from the seed."""
+    start = dict(previous)
+    xs, ys = [p[0] for p in previous.values()], [p[1] for p in previous.values()]
+    radius = START_OFFSET * math.hypot(max(xs) - min(xs), max(ys) - min(ys)) if previous else 1.0
+    centroid = (sum(xs) / len(xs), sum(ys) / len(ys)) if previous else (0.0, 0.0)
+    rng = random.Random(seed)
+    g = pathway.graph
+
+    def near(anchor):
+        angle, r = rng.uniform(0, 2 * math.pi), rng.uniform(0, radius)
+        return (anchor[0] + r * math.cos(angle), anchor[1] + r * math.sin(angle))
+
+    while left := sorted(n for n in g if n not in start):
+        wave = {}
+        for n in left:
+            placed = [start[m] for m in (*g.predecessors(n), *g.successors(n)) if m in start]
+            if placed:
+                wave[n] = near((sum(x for x, _ in placed) / len(placed), sum(y for _, y in placed) / len(placed)))
+        if not wave:  # a part with no link to anything placed
+            wave = {n: near(centroid) for n in left}
+        start.update(wave)
+    return start
