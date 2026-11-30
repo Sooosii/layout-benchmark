@@ -48,6 +48,7 @@ COLUMNS = [
     "max_shift",
     "median_shift",
     "kept_share",
+    "kept_share_aligned",
     "procrustes",
     "nodes_compared",
     "nodes_new",
@@ -199,7 +200,8 @@ def compare_extension(reduced: Positions, extended: Positions) -> dict[str, obje
     """How a drawing of the reduced model and its extension to the full model compare, on the drawn nodes both have
     (``shifts``, as the reproducibility check measures them): ``max_shift`` and ``median_shift`` (fractions of the
     larger drawing's diagonal), ``kept_share`` (shared nodes kept in place: ``metrics.kept_in_place`` without
-    alignment, within ``metrics.KEPT_TOLERANCE`` of the reduced drawing's diagonal, the benchmark's one definition),
+    alignment, within ``metrics.KEPT_TOLERANCE`` of the reduced drawing's diagonal, the benchmark's one definition;
+    ``kept_share_aligned``: the same after one uniform scale and translation, for a map kept but moved as a whole),
     ``procrustes`` (what remains after the best alignment: whether the shared part kept its shape, even if moved),
     and how many drawn nodes are shared, only in the extension (``nodes_new``) or only in the reduced drawing
     (``nodes_lost``). The shift columns are None with fewer than three shared nodes."""
@@ -208,6 +210,7 @@ def compare_extension(reduced: Positions, extended: Positions) -> dict[str, obje
         "max_shift": None,
         "median_shift": None,
         "kept_share": None,
+        "kept_share_aligned": None,
         "procrustes": None,
         "nodes_compared": len(nodes),
         "nodes_new": len(set(extended) - set(reduced)),
@@ -219,6 +222,7 @@ def compare_extension(reduced: Positions, extended: Positions) -> dict[str, obje
         max_shift=float(shift.max()),
         median_shift=float(np.median(shift)),
         kept_share=kept_in_place(reduced, extended)["kept_share"],
+        kept_share_aligned=kept_in_place(reduced, extended, align=True)["kept_share"],
     )
     try:
         result["procrustes"] = float(procrustes(a, b)[2])

@@ -339,3 +339,16 @@ def test_escher_drawings_are_matched_by_model_node_not_by_map_number():
     a, b = matched_positions(reduced, extended)
     assert set(a) == set(b) - {("r3",)} and len(a) == 7
     assert all(a[k] == b[k] for k in a)  # nothing moved
+
+
+def test_a_translated_map_is_kept_after_alignment():
+    """Found on the gallery: small-pathway-layout's --previous keeps the map but can move it as a whole (its Escher
+    canvas grows); kept_share (unaligned, as asked in #18) is then 0, kept_share_aligned (a uniform scale and a
+    translation, metrics.kept_in_place(align=True)) says the map was kept."""
+    from layout_benchmark.extend import COLUMNS, compare_extension
+
+    reduced = {("a",): (0.0, 0.0), ("b",): (40.0, 0.0), ("c",): (0.0, 30.0), ("d",): (40.0, 30.0)}
+    extended = {k: (x + 70.0, y - 20.0) for k, (x, y) in reduced.items()} | {("e",): (200.0, 0.0)}
+    r = compare_extension(reduced, extended)
+    assert r["kept_share"] == 0.0 and r["kept_share_aligned"] == 1.0
+    assert COLUMNS.index("kept_share_aligned") == COLUMNS.index("kept_share") + 1
