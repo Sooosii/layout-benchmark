@@ -395,3 +395,27 @@ def test_a_new_part_with_no_placed_neighbour_starts_near_the_centroid(tmp_path):
     centroid = tuple(sum(xy[i] for xy in previous.values()) / len(previous) for i in (0, 1))
     start = start_positions(p, previous, seed=0)
     assert all(_near(start[n], centroid, 10.0) for n in ("z0", "Z0", "Z1"))
+
+
+def _chain(tmp_path):
+    return read_sbml(make_sbml(tmp_path / "chain.xml", [(f"r{i}", [f"S{i}"], [f"S{i + 1}"], []) for i in range(6)]))
+
+
+def _given(pathway):
+    """Positions for two thirds of the nodes (the rest are new)."""
+    nodes = sorted(pathway.graph)
+    return {n: (float(3 * i), float(i % 3)) for i, n in enumerate(nodes) if i % 3}
+
+
+def test_networkx_spring_pinned_keeps_every_given_node(tmp_path):
+    """Issue #18: pinned, the given nodes stay exactly where they were; the default run is unchanged."""
+    import networkx as nx
+
+    from layout_benchmark.layouts import LAYOUTS
+
+    p = _chain(tmp_path)
+    given = _given(p)
+    pos = LAYOUTS["networkx-spring"](p, 0, previous=given, pin=True)
+    assert set(pos) == set(p.graph) and all(pos[n] == given[n] for n in given)
+    default = {n: (float(x), float(y)) for n, (x, y) in nx.spring_layout(p.undirected(), seed=0).items()}
+    assert LAYOUTS["networkx-spring"](p, 0) == default

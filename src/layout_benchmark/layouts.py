@@ -112,9 +112,13 @@ def _igraph(method: str, **kwargs) -> Callable[[Pathway, int], Positions]:
 
 
 def _networkx(name: str) -> Callable[[Pathway, int], Positions]:
-    def run(pathway: Pathway, seed: int) -> Positions:
+    def run(pathway: Pathway, seed: int, *, previous: Positions | None = None, pin: bool = False) -> Positions:
+        """``previous`` (spring only): start positions; with ``pin``, those nodes stay where they are (issue #18)."""
         g = pathway.undirected()
-        if name == "spring":
+        if name == "spring" and previous:
+            fixed = [n for n in previous if n in g] if pin else None
+            pos = nx.spring_layout(g, pos={n: xy for n, xy in previous.items() if n in g}, fixed=fixed, seed=seed)
+        elif name == "spring":
             pos = nx.spring_layout(g, seed=seed)
         elif name == "kamada_kawai":
             # per connected component, then side by side (KK needs a connected graph)
