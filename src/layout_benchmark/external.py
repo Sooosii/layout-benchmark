@@ -306,4 +306,26 @@ def open_meta_maps(pathway: Pathway, seed: int) -> Drawing:
             env=_tool_env(seed),
         )
         maps = sorted(Path(tmp).glob("OpenMetaMaps_*_result.json"))
-        return _escher_file(pathway, maps[0] if maps else Path(tmp) / "OpenMetaMaps_result.json", result)
+        drawing = _escher_file(pathway, maps[0] if maps else Path(tmp) / "OpenMetaMaps_result.json", result)
+        provenance = Path(tmp) / "reaction_provenance.json"
+        if provenance.exists():
+            drawing.info.update(map_reuse(json.loads(provenance.read_text())))
+        return drawing
+
+
+def map_reuse(provenance: list[dict]) -> dict[str, object]:
+    """From Open Meta Maps' ``reaction_provenance.json`` (one entry per reaction): the share of reactions whose
+    layout comes from a curated map of its Atlas (``layout_provenance`` expert_exact, expert_topological,
+    expert_adapted; ``de_novo``: laid out by the tool), and those reactions by the kind of map they come from
+    (``transfer.source_kind``: escher, metabolismregulation, brenda, reactome, ...)."""
+    if not provenance:
+        return {}
+    reused = [p for p in provenance if str(p.get("layout_provenance", "")).startswith("expert")]
+    kinds: dict[str, int] = {}
+    for p in reused:
+        kind = (p.get("transfer") or {}).get("source_kind") or "unknown"
+        kinds[kind] = kinds.get(kind, 0) + 1
+    return {
+        "reused_share": round(len(reused) / len(provenance), 4),
+        "reused_sources": ", ".join(f"{k} {n}" for k, n in sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0]))),
+    }

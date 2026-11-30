@@ -231,7 +231,11 @@ time), check the report, and publish only on the user's go-ahead.
 - Open Meta Maps (`open-meta-maps`) runs `project.py compose --gem … --out … --source-paths` under
   `.tools/Open-Meta-Maps` and reads the Escher JSON. Needs Atlas DB / Node / libavoid (`project.py setup`). Coverage
   follows Atlas matches (unmatched nodes may be absent). Its job process pins `PYTHONHASHSEED=0`; the parent tool
-  env still gets the run seed via `_tool_env`.
+  env still gets the run seed via `_tool_env`. Reuse of curated maps is its feature (user, 2026-11-30): its Atlas
+  holds the gallery's maps, BRENDA's map and Reactome diagrams, so it can copy a reference. Noted, not penalised:
+  `external.map_reuse` reads its `reaction_provenance.json` into `Drawing.info` (columns `reused_share`,
+  `reused_sources`; caption, summary median), and `metrics.kept_in_place` (also for #18: without `align`, how much
+  of a previous map stays in place) gives every layout's `reference_kept`.
 - The tools' Python runs with `PYTHONHASHSEED` set to the seed (`external._tool_env`): MetaCarto's map depends on the
   order of Python's sets (e_coli_core: a different map in every process without it, the same map with it; another
   seed, another map). graphology's random start takes `rng` explicitly (`js/graph.mjs`): its default is the
