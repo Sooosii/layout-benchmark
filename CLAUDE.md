@@ -75,8 +75,10 @@ with changes (layouts, options, output).
   4. Publish: `results/site` copied over a worktree of the `gh-pages` branch and committed as a normal commit (a
      force-push that would replace the branch's history is refused); only on the user's go-ahead.
 - `results.csv` is written after every model, so a stopped run keeps everything that finished. Each command
-  reads it once and rewrites it whole, so only one command per OUT folder at a time (`locked`, `OUT/.lock`; ad hoc
-  scripts must not call `_apply_manifest` on a partial set of rows: it writes them back). `run --append --layouts X`
+  reads it once (`runner.read_results`) and rewrites it whole (`runner.write_results`: a temporary file, then put in
+  its place, so a stop while writing leaves the previous table), so only one command per OUT folder at a time
+  (`locked`, `OUT/.lock`; ad hoc scripts must not call `_apply_manifest` on a partial set of rows: it writes them
+  back; `_with_manifest` only updates the rows). CI runs ruff (pinned, as the pre-commit config) and pytest. `run --append --layouts X`
   keeps the reference rows and their scores.
 
 ## How to add

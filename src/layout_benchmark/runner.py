@@ -98,15 +98,26 @@ def run_layout(name, pathway, seed=0, timeout=300.0):
     queue = ctx.Queue()
     proc = ctx.Process(target=_layout_worker, args=(name, pathway, seed, queue))
     start = time.perf_counter()
+    deadline = time.monotonic() + timeout
     proc.start()
     try:
-        status, value = queue.get(timeout=timeout)
-    except Exception:  # noqa: BLE001 -- queue.Empty on timeout, or a worker that died
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):  # gone already, or not yet its own group
-            proc.kill()
-        return None, timeout, f"timeout after {timeout:.0f} s"
+        while True:  # polled, so a worker that dies (a crash in C code, killed for memory) is seen at once
+            try:
+                status, value = queue.get(timeout=0.5)
+                break
+            except Exception:  # noqa: BLE001 -- queue.Empty: not finished yet
+                if not proc.is_alive():
+                    try:  # it may have put its result just before ending
+                        status, value = queue.get(timeout=1)
+                        break
+                    except Exception:  # noqa: BLE001 -- died without a result
+                        return None, time.perf_counter() - start, f"worker died (exit code {proc.exitcode})"
+                if time.monotonic() > deadline:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):  # gone already, or not yet its own group
+                        proc.kill()
+                    return None, timeout, f"timeout after {timeout:.0f} s"
     finally:
         proc.join(5)
     seconds = time.perf_counter() - start
@@ -169,10 +180,10 @@ def run(
     names = {s.path: s.name or unnamed[s.path] for s in specs}
     layouts = [n for n in layouts if n != REFERENCE]  # "reference" in --layouts: redo the references
     kept = []  # with append: the rows of the other models (and other layouts) already in out/results.csv
-    if append and (out / "results.csv").exists():
+    if append:
         kept = [
             r
-            for r in csv.DictReader((out / "results.csv").open())
+            for r in read_results(out)
             if r["model"] not in names.values() or (requested is not None and r["layout"] not in requested)
         ]
     # a run of some layouts keeps the references it has (with their scores); a full run redoes them
@@ -229,16 +240,29 @@ def run(
             rows.append(row)
             print(f"{pathway.name:30} {name:24} {row['seconds']:8.2f}s {row['error']}")
         # after each model, so a long run can be followed, and a stopped one loses nothing finished
-        _write_results(out, kept + rows)
+        write_results(out, kept + rows)
         write_report(out, kept + rows)
     return out / "results.csv"
 
 
-def _write_results(out: Path, rows: list[dict]) -> Path:
+def read_results(out: Path) -> list[dict]:
+    """The rows of ``out/results.csv`` (empty if there is none)."""
+    path = out / "results.csv"
+    if not path.exists():
+        return []
+    with path.open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def write_results(out: Path, rows: list[dict]) -> Path:
+    """Write ``out/results.csv`` whole: into a temporary file first, then put in its place, so a run stopped while
+    writing leaves the previous table, never half of one."""
     fields = list(dict.fromkeys(k for r in rows for k in r))
     path = out / "results.csv"
-    with path.open("w", newline="") as f:
+    tmp = path.with_name(path.name + ".tmp")
+    with tmp.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         w.writerows(rows)
+    os.replace(tmp, path)
     return path
