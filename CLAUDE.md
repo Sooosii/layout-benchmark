@@ -159,24 +159,11 @@ code and the decisions below.
   which copy data_shared holds is unconfirmed). Mycoplasma: The SEED 2013 (site gone), licence not stated (Sébastien
   Moretti). A model's own `credit`/`licence` in the manifest win over its set's.
 
-## Known tool limits
+## Tool notes
 
-- MetaCarto (COBRApy) and sbml2map (its own SBML reader) read models as metabolic networks: species that are
-  only modifiers (enzymes, regulators) aren't drawn; sbml2map also leaves out inorganic species (water, protons,
-  O2, CO2, phosphate, ammonium) and reactions with nothing else. MetaCarto ignores SBML Layout (checked: same
-  result without it).
-- sbml2map replaced sbml2escher (2026-11-11: the sbml2escher repository is gone; same options and output). Its
-  optimisation stops at a time limit (`--time-limit`, 60 s), so results can depend on the machine's speed.
-- ecmapper draws only what it matches to the BRENDA map; subsystems it sets aside go to a separate map (not read);
-  `--split` (several maps without common coordinates) isn't used. automatic_layout_following_our_rules writes cofactors
-  inside reaction boxes (fewer nodes placed), is slow on large models in one drawing, and ignores the seed. It refuses
-  drawings that break its rules; we pass `--write-failing` (its PR #3) so they are shown.
-- small-pathway-layout (Anja Tietz) runs with its defaults: more than 150 reactions refused (`--max-reactions`);
-  modifiers, protons, exchange reactions and pseudo-reactions (biomass: small drains, not read) not drawn; species
-  merged by name or annotation (`--no-name-match` would keep the name part off). Deterministic (seed ignored). Its
-  Escher map keeps the SBML ids (since its c3f77d8; before, most metabolites didn't match the model). Not used: its
-  `--previous` (extend an existing map, issue #18) and `--notation sbgn`. Don't take models from its `examples/`
-  (an IMD map not cleared for publishing, PSS data).
+The tools' known limits (what each leaves out, which ignore the seed, timeouts) are listed once, in the README
+(Layouts, Known limits); update that list when a tool changes. Implementation notes that go with them:
+
 - Open Meta Maps (`open-meta-maps`) runs `project.py compose --gem … --out … --source-paths` under
   `.tools/Open-Meta-Maps` and reads the Escher JSON. Needs Atlas DB / Node / libavoid (`project.py setup`). Coverage
   follows Atlas matches (unmatched nodes may be absent). Its job process pins `PYTHONHASHSEED=0`; the parent tool
@@ -194,8 +181,8 @@ code and the decisions below.
   (not reproducible). Default seed 0 = ELK seed 1 = the drawings from before (Soroush found it in #22: every run used
   seed 1). Force, layered and stress use the seed (so across seeds they now differ), mrtree doesn't. Don't pass the
   seed unchanged and don't make 0 reach ELK.
-- sbml2map fails on variable stoichiometry (the PSS models). MetaCarto needs flux bounds for pFBA and falls back
-  to `--no-fba`.
+- small-pathway-layout: its Escher map keeps the SBML ids (since its c3f77d8; before, most metabolites didn't match
+  the model). Don't take models from its `examples/` (an IMD map not cleared for publishing, PSS data).
 - The compound layouts (`*-compartments`, iVis-at-Bilkent) expect every node in a compartment; reactions (which
   SBML doesn't put in compartments, except an optional Level 3 attribute) get the compartment of their reactants
   and products (`graph.reaction_compartment`; the `reactions` option of `_cytoscape`), transports none.

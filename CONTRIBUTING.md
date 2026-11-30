@@ -30,7 +30,7 @@ time) and check the report; the published report on `gh-pages` is updated by the
    runs it; it needs no other change); `packages`: the libraries whose versions are recorded with each run
    (`"py:<name>"`, `"npm:<name>"`; a `.tools/` tool's own version comes from `tool`).
 3. README: a row in the Layouts table, setup commands under Setup for an external tool, its limits (what it leaves
-   out) under Layouts; `CLAUDE.md`: the tool under Code and Known tool limits.
+   out) under Layouts, Known limits; `CLAUDE.md`: the tool under Code (and Tool notes for anything its adapter works around).
 4. `uv run pytest`; then `run benchmark.yaml -o results/all --append --layouts <name>` (the other layouts' rows and
    the references are kept) and `score results/all --manifest benchmark.yaml --layouts <name> --jobs 6`.
 
