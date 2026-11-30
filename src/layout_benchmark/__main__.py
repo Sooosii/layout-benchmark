@@ -236,7 +236,7 @@ def score(out, layouts, only, manifest, data, timeout, jobs):
         for m in METRICS:  # no stale values from an earlier scoring
             row.pop(m.column, None)
         row.update(values or {})
-        row["metrics_error"] = error or ""
+        row["metrics_error"] = error or (values or {}).get("metrics_error", "")
         model = row["model"]
         if error:
             failed[model] += 1

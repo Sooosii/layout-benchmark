@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -23,9 +24,20 @@ def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
+def _sbgn_root(path: str | Path) -> ET.Element:
+    """An SBGN-ML file's root element, parsed once per file version (the readers below only read it)."""
+    p = Path(path)
+    return _parse(str(p.resolve()), p.stat().st_mtime_ns)
+
+
+@functools.lru_cache(maxsize=32)
+def _parse(path: str, mtime_ns: int) -> ET.Element:
+    return ET.parse(path).getroot()
+
+
 def _sbgn_processes(path: str | Path) -> dict[str, set[str]]:
     """Per glyph id: the process glyphs it is connected to by an arc (ports resolved to their process)."""
-    root = ET.parse(path).getroot()
+    root = _sbgn_root(path)
     owner = {}  # port id -> glyph id
     kind = {}
     for el in root.iter():
@@ -92,7 +104,7 @@ def _neighbours(pathway: Pathway, node: str) -> set[str]:
 
 def read_sbgn_glyphs(path: str | Path) -> dict[str, tuple[str, str]]:
     """(class, label) of each glyph of an SBGN-ML map, by glyph id."""
-    root = ET.parse(path).getroot()
+    root = _sbgn_root(path)
     out = {}
     for el in root.iter():
         if el.tag.rsplit("}", 1)[-1] != "glyph" or not el.get("id") or not el.get("class"):
@@ -131,7 +143,7 @@ def apply_gallery_classes(pathway: Pathway, sbgn: str | Path) -> int:
 
 def read_sbgn_boxes(path: str | Path) -> dict[str, tuple[float, float, float, float]]:
     """Centre and size (x, y, w, h; y up) of the glyphs of an SBGN-ML map, by glyph id (any SBGN-ML namespace)."""
-    root = ET.parse(path).getroot()
+    root = _sbgn_root(path)
     boxes = {}
     for el in root.iter():
         if el.tag.rsplit("}", 1)[-1] != "glyph" or "id" not in el.attrib:
@@ -152,7 +164,7 @@ def read_sbgn_positions(path: str | Path) -> dict[str, tuple[float, float]]:
 def sbgn_compartments(pathway: Pathway, sbgn: str | Path) -> dict[str, dict]:
     """The compartment glyphs of an SBGN-ML map as boxes (y up), keyed by the pathway's compartment id where it
     matches (the same id, or ``c_n0`` for glyph ``n0``), else by glyph id."""
-    root = ET.parse(sbgn).getroot()
+    root = _sbgn_root(sbgn)
     glyphs = {}
     for el in root.iter():
         if _local(el.tag) == "glyph" and el.get("class") == "compartment" and el.get("id"):

@@ -235,7 +235,7 @@ def run(
                     task = (0, drawing, pathway, reference_drawing if name != REFERENCE else None, name)
                     _, values, metrics_error = next(score_drawings([task], timeout))
                     row.update(values or {})
-                    row["metrics_error"] = metrics_error or ""
+                    row["metrics_error"] = metrics_error or (values or {}).get("metrics_error", "")
                 (folder / f"{name}.svg").write_text(to_svg(scaled, f"{pathway.name}: {name}", pathway))
             rows.append(row)
             print(f"{pathway.name:30} {name:24} {row['seconds']:8.2f}s {row['error']}")

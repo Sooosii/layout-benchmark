@@ -914,3 +914,33 @@ def test_sbmlnetwork_layout_has_only_the_runs_timeout(monkeypatch, tiny_sbml):
         with pytest.raises(RuntimeError, match="stop"):
             call()
     assert timeouts == [("layout", None), ("read", 600)]
+
+
+def test_a_drawing_on_one_line_keeps_its_metrics(tmp_path):
+    """Issue #50: gdMetriX's homogeneity divides by the bounding box's height, zero for nodes on one line; it is left
+    empty, and the drawing's other metrics stay."""
+    from layout_benchmark.metrics import general_metrics
+
+    p = read_sbml(make_sbml(tmp_path / "chain.xml", [("r1", ["A"], ["B"], []), ("r2", ["B"], ["C"], [])]))
+    m = general_metrics(Drawing.of(p, {"A": (0, 0), "r1": (50, 0), "B": (100, 0), "r2": (150, 0), "C": (200, 0)}))
+    assert m["homogeneity"] is None and "metrics_error" not in m
+    assert m["crossings"] == 0 and m["aspect_ratio"] is not None and m["angular_resolution"] is not None
+
+
+def test_knn_preservation_with_a_kd_tree_equals_the_dense_count():
+    """Without ties between distances, the KD-tree finds the same k nearest neighbours as all pairwise distances."""
+    import numpy as np
+
+    rng = np.random.default_rng(3)
+    a, b = rng.random((60, 2)), rng.random((60, 2))
+    names = [f"n{i}" for i in range(60)]
+    k = 5
+
+    def dense(xy):
+        d = np.linalg.norm(xy[:, None, :] - xy[None, :, :], axis=2)
+        np.fill_diagonal(d, np.inf)
+        return [set(np.argsort(row)[:k]) for row in d]
+
+    expected = float(np.mean([len(x & y) / k for x, y in zip(dense(a), dense(b))]))
+    m = reference_similarity(dict(zip(names, map(tuple, a))), dict(zip(names, map(tuple, b))), k=k)
+    assert m["knn_preservation"] == pytest.approx(expected)
