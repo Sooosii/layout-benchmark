@@ -269,7 +269,7 @@ The layouts run locally; the published report is only the result, on the `gh-pag
   `METRICS` (column, label, group, direction, what it measures, source, how it is calculated): the report's tables
   and summary take their columns from it. Then `score` on everything.
 
-Step-by-step notes are in `CLAUDE.md` ("How to add").
+Step by step: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Licence
 
