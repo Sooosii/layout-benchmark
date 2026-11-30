@@ -88,3 +88,19 @@ def test_manifest_globs(pattern, matching, not_matching):
 
     assert all(_match(p, pattern) for p in matching)
     assert not any(_match(p, pattern) for p in not_matching)
+
+
+def _raises(message):
+    raise ValueError(message)
+
+
+def test_run_in_process_returns_the_value_and_reports_errors():
+    """Issue #18: any callable runs in its own process with a timeout, as a layout does."""
+    from layout_benchmark.runner import run_in_process
+
+    value, seconds, error = run_in_process(lambda x: x + 1, (1,), 10)
+    assert (value, error) == (2, None) and seconds < 10
+    value, _, error = run_in_process(_raises, ("no",), 10)
+    assert value is None and error == "ValueError: no"
+    value, seconds, error = run_in_process(time.sleep, (30,), 1)
+    assert value is None and error == "timeout after 1 s" and seconds == 1
