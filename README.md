@@ -10,9 +10,10 @@ a pathway map needs, and its similarity to the reference. Report: <https://elixi
 (per model the pictures and a table of scores; a summary page with each layout's median rank per metric, and the median
 of project 22's pathway layout scorer's combined score).
 
-> Status: 39 layouts on 47 models in 6 sets, all scored, each drawing checked for reproducibility (the same seed
-> twice: `layout-benchmark reproducibility`, and across seeds: `--seeds`), with the pathway layout scorer's combined
-> score. Planned: SBML Layout + Render output per layout, cofactor clones and a split by pathway.
+> Status: 40 layouts on 47 models in 6 sets, all scored except Open Meta Maps (added, not yet run), each drawing
+> checked for reproducibility (the same seed twice: `layout-benchmark reproducibility`, and across seeds: `--seeds`),
+> with the pathway layout scorer's combined score. Planned: SBML Layout + Render output per layout, cofactor clones and
+> a split by pathway.
 
 Contents: [Setup](#setup) · [Input](#input) · [Layouts](#layouts) · [Metrics](#metrics) · [Output](#output) ·
 [Usage](#usage) · [Adding a layout, a model or a metric](#adding-a-layout-a-model-or-a-metric) · [Licence](#licence)
@@ -50,6 +51,11 @@ git clone https://github.com/elixir2026-project22/small-pathway-layout.git .tool
 # ecmapper (GPL-3.0): draft maps from the BRENDA map
 git clone https://github.com/elixir2026-project22/ecmapper.git .tools/ecmapper
 (cd .tools/ecmapper && uv venv --python 3.12 && uv pip install -e ".[draft-map]")
+
+# Open Meta Maps (Atlas match + compose; needs Node and libavoid as in its README)
+git clone https://github.com/elixir2026-project22/Open-Meta-Maps.git .tools/Open-Meta-Maps
+(cd .tools/Open-Meta-Maps && uv venv --python 3.12 && uv pip install -r layout_atlas/requirements.txt \
+  && npm ci --prefix layout_atlas/runtime && .venv/bin/python project.py setup)   # 1.7 GB
 
 # SBMLNetwork: its auto layout (a layout), and its reader for layouts stored in SBML
 mkdir -p .tools/sbmlnetwork && (cd .tools/sbmlnetwork && uv venv --python 3.12 && uv pip install sbmlnetwork==0.5.12 ipython)
@@ -109,6 +115,7 @@ each modifier its SBGN arc (catalysis, inhibition, stimulation, …).
 | [ecmapper](https://github.com/elixir2026-project22/ecmapper/blob/main/DRAFT_MAP.md) (`ecmapper-brenda`, `-packed`) | draft maps from the BRENDA pathway map, matched by EC number: the subsystems arranged with few crossing links, or packed without them |
 | [MetaCarto](https://github.com/forxhunter/MetaCarto) | constructive layout of metabolic maps (whole-model canvas) |
 | [sbml2map](https://github.com/elixir2026-project22/sbml2map) | constraint-based, on a grid (an exact optimisation with a time limit; heuristic placement on large models) |
+| [Open Meta Maps](https://github.com/elixir2026-project22/Open-Meta-Maps) (`open-meta-maps`) | Atlas-matched curated fragments completed with Bézier routing (`project.py compose`) |
 | [SBMLNetwork](https://github.com/sys-bio/SBMLNetwork) | its auto layout |
 | cytoscape.js | fCoSE and CoSE-Bilkent (also with compartments as groups: reactions are placed in the compartment of their reactants and products, or their SBML Level 3 compartment where set; transports stay between), CoSE, cola, dagre, klay, ELK (layered, stress, force, mrtree) |
 | [Sigma.js](https://www.sigmajs.org/) / [graphology](https://graphology.github.io/) | ForceAtlas2, the layout Sigma.js uses (from graphology, with its inferred settings, 500 iterations), alone and followed by noverlap (overlap removal, with our node sizes) |
@@ -136,6 +143,16 @@ are kept.
   (sbml2map replaced sbml2escher on 2026-11-11, when that repository went away: same options and output.)
 - MetaCarto ignores the model's SBML Layout (the same map without it). It needs flux bounds for pFBA and otherwise
   falls back to `--no-fba`.
+- Open Meta Maps needs its Atlas DB, Node layout backend and libavoid routers (`project.py setup`); coverage
+  depends on Atlas matches, so some model nodes may be left out. Its job process pins `PYTHONHASHSEED=0`
+  (the benchmark still sets the parent tool env from the run seed). It reuses the layout of curated maps, by design,
+  and its Atlas holds some of this benchmark's references (the gallery's maps, BRENDA's map, Reactome's diagrams).
+  So each of its drawings says how much it reused, as the tool reports it (`reaction_provenance.json`: the share of
+  reactions whose layout comes from a curated map, `reused_share`, and from which kinds of map, `reused_sources`;
+  in the picture's caption and, as a median, in the summary), and every layout's comparison with the reference
+  says how much of the reference is drawn as it is there (`reference_kept`). On F001-glycolysis, for example, it
+  took 67% of the reactions' layout from the gallery's own map and drew 36% of the reference as it is (graphviz-dot:
+  8% by chance); on the urea cycle 91% came from other maps (Reactome, Human-GEM), and 5% of the reference is kept.
 - small-pathway-layout runs with its defaults: it refuses models of more than 150 reactions (an error row), and
   doesn't draw modifiers, protons, exchange reactions or biomass and other pseudo-reactions (it draws those as small
   drains, which aren't read). It merges species that share a name or annotation (`--no-name-match` would turn
@@ -201,7 +218,7 @@ and how it is calculated are on the report's summary page
 | Pathway maps: project 22's soft rules | `rules.py` (overlaps: ours) | `rule_longest_over_median` (lower), `rule_bends_per_line` (lower), `rule_density`, `overlapping_pairs` and `overlap_area_share` (lower; with the tool's own node sizes, empty where it has none) |
 | Pathway maps, ours: the whole model drawn | this package | `species_drawn`, `reactions_drawn` (higher), `drawn_per_node` (clones) |
 | Pathway maps, ours: compartments | this package | `species_outside_compartment`, `compartments_overlapping` (lower), where the tool draws compartment boxes |
-| Close to the reference | this package | `procrustes` (lower), `distance_correlation` (higher), `knn_preservation` (higher) |
+| Close to the reference | this package | `procrustes` (lower), `distance_correlation` (higher), `knn_preservation` (higher), `reference_kept` (the share of the reference drawn as it is there, within 1% of its diagonal; not ranked) |
 | Reproducibility (a hard rule of project 22) | `layout-benchmark reproducibility` (its own table) | `verdict`, `max_shift`, `median_shift` (lower) |
 | Build on a previous layout | | planned: how far nodes move when a few reactions are removed |
 | Scale | | runtime and timeouts are in `results.csv`; not scored yet |

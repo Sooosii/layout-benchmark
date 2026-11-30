@@ -133,6 +133,14 @@ HARD_RULES = Metric(
     "median share passed over the models a layout drew",
 )
 SCORE_COLUMNS = (SCORE, HARD_RULES)
+REUSED = Metric(
+    "reused_share",
+    "reused",
+    "runs",
+    None,
+    "the share of reactions whose layout the tool took from a curated map (as the tool reports it: Open Meta Maps' "
+    "reaction_provenance.json); the median over the models it drew, with their number in brackets",
+)
 
 
 def _with_scores(columns: list[Metric]) -> list[Metric]:
@@ -462,6 +470,7 @@ def write_summary(out: Path, rows: list[dict], sets: dict[str, list[str]]) -> Pa
     columns = _with_scores(columns)
     scored = {(r["model"], r["layout"]): e for r in rows if (e := _scorer(r, repro.get((r["model"], r["layout"]))))}
     layouts = sorted({r["layout"] for r in rows if r["layout"] != REFERENCE}, key=expected_rank)
+    reuse = any(_number(r.get("reused_share")) is not None for r in rows)  # a tool reports reusing curated maps
     tables = []
     for i, (set_name, models) in enumerate([("All sets", [m for ms in sets.values() for m in ms]), *sets.items()]):
         chosen = set(models)
@@ -510,6 +519,11 @@ def write_summary(out: Path, rows: list[dict], sets: dict[str, list[str]]) -> Pa
                     f"{_fmt('seconds', statistics.median(seconds) if seconds else None)}</td>"
                 ),
             ]
+            if reuse:
+                shares = [x for r in ok if (x := _number(r.get("reused_share"))) is not None]
+                median = statistics.median(shares) if shares else None
+                shown = f"{median:.0%} <span class=t>({len(shares)})</span>" if shares else "–"
+                cells.append(f'<td data-v="{"" if median is None else median}" class=c-run>{shown}</td>')
             for column in (m.column for m in columns):
                 if column in (SCORE.column, HARD_RULES.column):
                     k = 0 if column == SCORE.column else 1
@@ -545,6 +559,8 @@ def write_summary(out: Path, rows: list[dict], sets: dict[str, list[str]]) -> Pa
             Metric("laid_out", "laid out", "runs", None, "models laid out / attempted (failures: errors, timeouts)"),
             Metric("seconds", "median s", "runs", "lower", "median time to lay out"),
         ]
+        if reuse:
+            extra.append(REUSED)
         hidden = "" if i == 0 else " hidden"
         tables.append(
             f"<div class=scroll data-set='{escape(set_name)}'{hidden}><table class=sortable>"
@@ -628,6 +644,10 @@ def _figure(model: str, r: dict, out: Path) -> tuple[str, str]:
     note = f" · {escape(r['note'])}" if r.get("note") else ""
     if r.get("tool_version"):
         note += f" · {escape(r['tool_version'])}"
+    reused = _number(r.get("reused_share"))
+    if reused is not None:  # a tool that reuses curated maps (Open Meta Maps): how much, from which kinds of map
+        sources = f" ({escape(r['reused_sources'])})" if r.get("reused_sources") else ""
+        note += f" · layout of {reused:.0%} of reactions from curated maps{sources}"
     links = " ".join(
         f'<a href="{escape(f)}" target="_blank">{label}</a>'
         for f, label in ((svg, "SVG"), (f"{model}/{r['layout']}.json", "positions (JSON)"))
