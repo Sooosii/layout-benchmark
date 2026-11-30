@@ -78,7 +78,8 @@ with changes (layouts, options, output).
      empty for nodes on one line).
   3. `uv run layout-benchmark publish results/all results/site --name all`: a copy without local paths.
   4. Publish: `results/site` copied over a worktree of the `gh-pages` branch and committed as a normal commit (a
-     force-push that would replace the branch's history is refused); only on the user's go-ahead.
+     force-push that would replace the branch's history is refused); only on the user's go-ahead. Leave `api/`
+     there as it is: the API docs, published by `.github/workflows/docs.yml` on every push to main (#39).
 - `results.csv` is written after every model, so a stopped run keeps everything that finished. Each command
   reads it once (`runner.read_results`) and rewrites it whole (`runner.write_results`: a temporary file, then put in
   its place, so a stop while writing leaves the previous table), so only one command per OUT folder at a time
