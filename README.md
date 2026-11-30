@@ -255,7 +255,8 @@ gallery changes). Models given as plain files are grouped by their folder, with 
 `<model>.escher.json` next to a model as its reference.
 
 The layouts run locally; the published report is only the result, on the `gh-pages` branch:
-<https://elixir2026-project22.github.io/layout-benchmark/>.
+<https://elixir2026-project22.github.io/layout-benchmark/>. The API docs are built from `doc/` on every push to
+`main` and published next to it: <https://elixir2026-project22.github.io/layout-benchmark/api/>.
 
 ## Adding a layout, a model or a metric
 

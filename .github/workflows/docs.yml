@@ -1,0 +1,53 @@
+name: Docs
+
+# Builds doc/ and publishes it as the api/ folder of the gh-pages branch, next to the report
+# (https://elixir2026-project22.github.io/layout-benchmark/api/). Only api/ is touched: the report there
+# (all/, index.html) is published by hand.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: docs-gh-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish the API docs (gh-pages, api/)
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v7
+
+    - name: Set up uv
+      uses: astral-sh/setup-uv@v7
+
+    - name: Build the docs, warnings as errors
+      run: uv run --extra docs sphinx-build -W --keep-going -b html -d doc/_build/doctrees doc doc/_build/html
+
+    - name: Check out gh-pages
+      uses: actions/checkout@v7
+      with:
+        ref: gh-pages
+        path: gh-pages
+
+    - name: Replace api/ and commit (no force-push)
+      run: |
+        rm -rf gh-pages/api
+        cp -r doc/_build/html gh-pages/api
+        rm -f gh-pages/api/.buildinfo
+        cd gh-pages
+        git add -A api
+        if git diff --cached --quiet; then
+          echo "api/ unchanged"
+          exit 0
+        fi
+        git -c user.name="github-actions[bot]" -c user.email="41898099+github-actions[bot]@users.noreply.github.com" \
+          commit -m "API docs from ${GITHUB_SHA::7}"
+        git push origin gh-pages
