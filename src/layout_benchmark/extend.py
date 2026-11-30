@@ -43,15 +43,16 @@ NATIVE = {"small-pathway-layout": small_pathway_layout_extended, "open-meta-maps
 
 
 def _builds_on(name: str, pin: bool):
-    def run(pathway: Pathway, seed: int, previous: Positions) -> Positions:
+    def run(pathway: Pathway, seed: int, start: Positions, old: set[str]) -> Positions:
         from .layouts import LAYOUTS
 
-        return LAYOUTS[name](pathway, seed, previous=previous, pin=pin)
+        return LAYOUTS[name](pathway, seed, previous=start, pinned=old if pin else ())
 
     return run
 
 
-# (layout, mode) -> (full pathway, seed, start positions) -> positions. Only where the library honours it (the spike
+# (layout, mode) -> (full pathway, seed, start positions of every node, the reduced drawing's nodes) -> positions;
+# pinned holds only the reduced drawing's nodes, the library places the new ones. Only where the library honours it (the spike
 # in #18: fCoSE's fixedNodeConstraint, networkx's fixed, neato's pinned pos; as a start, only neato kept the drawing:
 # fCoSE, cose-bilkent, cola, igraph and networkx moved as much as a new layout, and fdp didn't keep pins).
 EXTENSIONS = {
@@ -313,8 +314,10 @@ def _applies(name: str, mode: str) -> bool:
 
 
 def _extended(name: str, mode: str, full: Pathway, seed: int, previous: Positions) -> Drawing:
-    """The full model laid out building on ``previous`` (a warm or pinned mode, ``EXTENSIONS``)."""
-    return Drawing.of(full, EXTENSIONS[(name, mode)](full, seed, start_positions(full, previous, seed)))
+    """The full model laid out building on ``previous`` (a warm or pinned mode, ``EXTENSIONS``): every node starts
+    at ``start_positions``; pinned holds the nodes ``previous`` has, and the library places the new ones."""
+    old = set(previous) & set(full.graph)
+    return Drawing.of(full, EXTENSIONS[(name, mode)](full, seed, start_positions(full, previous, seed), old))
 
 
 def _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs) -> dict:

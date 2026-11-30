@@ -415,7 +415,7 @@ def test_networkx_spring_pinned_keeps_every_given_node(tmp_path):
 
     p = _chain(tmp_path)
     given = _given(p)
-    pos = LAYOUTS["networkx-spring"](p, 0, previous=given, pin=True)
+    pos = LAYOUTS["networkx-spring"](p, 0, previous=given, pinned=set(given))
     assert set(pos) == set(p.graph) and all(pos[n] == given[n] for n in given)
     default = {n: (float(x), float(y)) for n, (x, y) in nx.spring_layout(p.undirected(), seed=0).items()}
     assert LAYOUTS["networkx-spring"](p, 0) == default
@@ -438,8 +438,8 @@ def test_graphviz_payload_carries_previous_positions(tmp_path):
 
     p = _chain(tmp_path)
     given = _spaced(p)
-    for pin, mark in ((False, ""), (True, "!")):
-        graph, ids = _graphviz_graph("neato", p, 0, previous=given, pin=pin)
+    for pinned, mark in (((), ""), (set(given), "!")):
+        graph, ids = _graphviz_graph("neato", p, 0, previous=given, pinned=pinned)
         assert graph["graph"]["inputscale"] == "72"
         by_id = {n[0]: n for n in graph["nodes"]}
         for n, (x, y) in given.items():
@@ -454,7 +454,7 @@ def test_graphviz_neato_pinned_keeps_the_given_shape(tmp_path):
 
     p = _chain(tmp_path)
     given = _spaced(p)
-    pos = LAYOUTS["graphviz-neato"](p, 0, previous=given, pin=True)
+    pos = LAYOUTS["graphviz-neato"](p, 0, previous=given, pinned=set(given))
     r = compare_extension(given, {n: pos[n] for n in given})
     assert r["procrustes"] < 1e-9 and r["kept_share_aligned"] == 1.0
 
@@ -470,7 +470,7 @@ def test_cytoscape_fcose_pinned_keeps_every_given_node(tmp_path):
 
     p = _chain(tmp_path)
     given = _spaced(p)
-    pos = LAYOUTS["cytoscape-fcose"](p, 0, previous=given, pin=True)
+    pos = LAYOUTS["cytoscape-fcose"](p, 0, previous=given, pinned=set(given))
     assert set(pos) == set(p.graph)
     for n, (x, y) in given.items():
         assert pos[n] == pytest.approx((x, y), abs=1e-6), n
@@ -505,3 +505,31 @@ def test_pinned_rows_keep_the_reduced_drawing(chain):
         assert r["kept_share_aligned"] == 1.0, r
         if r["layout"] != "graphviz-neato":  # neato translates its output
             assert r["max_shift"] == pytest.approx(0.0, abs=1e-9), r
+
+
+@pytest.mark.parametrize("name", ["networkx-spring", "graphviz-neato", "cytoscape-fcose"])
+def test_pinned_holds_the_old_nodes_and_lays_out_the_new(name, tmp_path):
+    """Review: pinned must hold only the reduced drawing's nodes; the library places the new ones (they move away
+    from their start). Pinning every start position made the library do nothing."""
+    from layout_benchmark.extend import _extended, start_positions
+
+    if name == "cytoscape-fcose" and not (Path(__file__).parents[1] / "src/layout_benchmark/js/node_modules").exists():
+        pytest.skip("cytoscape.js layouts need npm ci in js/")
+    p = _chain(tmp_path)
+    old = _spaced(p)
+    start = start_positions(p, old, 0)
+    drawing = _extended(name, "pinned", p, 0, old)
+    new = [n for n in p.graph if n not in old]
+    # neato translates its whole output: compare the new nodes after the old ones' common shift
+    dx = sum(drawing.pos[n][0] - old[n][0] for n in old) / len(old)
+    dy = sum(drawing.pos[n][1] - old[n][1] for n in old) / len(old)
+    moved = [abs(drawing.pos[n][0] - dx - start[n][0]) + abs(drawing.pos[n][1] - dy - start[n][1]) for n in new]
+    assert max(moved) > 1.0, moved
+    r = compare_shape(old, {n: drawing.pos[n] for n in old})
+    assert r["procrustes"] < 1e-9 and r["kept_share_aligned"] == 1.0
+
+
+def compare_shape(a, b):
+    from layout_benchmark.extend import compare_extension
+
+    return compare_extension(a, b)

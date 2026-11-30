@@ -11,7 +11,7 @@ import json
 import random
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -69,18 +69,18 @@ def _graphviz_positions(graph: dict) -> dict[str, str]:
 
 
 def _graphviz_graph(
-    prog: str, pathway: Pathway, seed: int, previous: Positions | None = None, pin: bool = False
+    prog: str, pathway: Pathway, seed: int, previous: Positions | None = None, pinned: Collection[str] = ()
 ) -> tuple[dict, dict[str, str]]:
     """``_GRAPHVIZ_LAYOUT``'s input for a pathway, and the Graphviz id of each node. ``previous`` (issue #18): start
     positions in points (Graphviz's output unit), given as ``pos`` with ``inputscale=72`` (Graphviz reads input
-    positions in inches otherwise); with ``pin``, as ``"x,y!"``: those nodes don't move."""
+    positions in inches otherwise); the nodes in ``pinned`` as ``"x,y!"``: they don't move."""
     # stable ids for Graphviz (SBML ids can clash with its keywords)
     ids = {n: f"n{i}" for i, n in enumerate(pathway.graph)}
     nodes = []
     for n, d in pathway.graph.nodes(data=True):
         node = [ids[n], d["width"] / 72, d["height"] / 72]
         if previous and n in previous:
-            node.append(f"{previous[n][0]},{previous[n][1]}{'!' if pin else ''}")
+            node.append(f"{previous[n][0]},{previous[n][1]}{'!' if n in pinned else ''}")
         nodes.append(node)
     graph = {
         "prog": prog,
@@ -97,8 +97,10 @@ def _graphviz_graph(
 
 
 def _graphviz(prog: str) -> Callable[[Pathway, int], Positions]:
-    def run(pathway: Pathway, seed: int, *, previous: Positions | None = None, pin: bool = False) -> Positions:
-        graph, ids = _graphviz_graph(prog, pathway, seed, previous, pin)
+    def run(
+        pathway: Pathway, seed: int, *, previous: Positions | None = None, pinned: Collection[str] = ()
+    ) -> Positions:
+        graph, ids = _graphviz_graph(prog, pathway, seed, previous, set(pinned))
         positions = _graphviz_positions(graph)
         back = {i: n for n, i in ids.items()}
         return {back[node]: tuple(map(float, pos.split(",")[:2])) for node, pos in positions.items()}
@@ -130,11 +132,13 @@ def _igraph(method: str, **kwargs) -> Callable[[Pathway, int], Positions]:
 
 
 def _networkx(name: str) -> Callable[[Pathway, int], Positions]:
-    def run(pathway: Pathway, seed: int, *, previous: Positions | None = None, pin: bool = False) -> Positions:
-        """``previous`` (spring only): start positions; with ``pin``, those nodes stay where they are (issue #18)."""
+    def run(
+        pathway: Pathway, seed: int, *, previous: Positions | None = None, pinned: Collection[str] = ()
+    ) -> Positions:
+        """``previous`` (spring only): start positions; the nodes in ``pinned`` stay where they are (issue #18)."""
         g = pathway.undirected()
         if name == "spring" and previous:
-            fixed = [n for n in previous if n in g] if pin else None
+            fixed = [n for n in previous if n in g and n in set(pinned)] or None
             pos = nx.spring_layout(g, pos={n: xy for n, xy in previous.items() if n in g}, fixed=fixed, seed=seed)
         elif name == "spring":
             pos = nx.spring_layout(g, seed=seed)
@@ -168,9 +172,11 @@ def _cytoscape(algorithm: str, compound: bool = False, reactions: bool = True) -
     their reactants and products; transports stay between the compartments). The compound algorithms expect every
     node in a compartment: left outside, reactions stretch their edges across the picture."""
 
-    def run(pathway: Pathway, seed: int, *, previous: Positions | None = None, pin: bool = False) -> Positions:
-        """``previous`` (issue #18): start positions (``randomize: false``); with ``pin`` (fCoSE), those nodes are
-        held by its ``fixedNodeConstraint``. Sent y-down, cytoscape.js's convention."""
+    def run(
+        pathway: Pathway, seed: int, *, previous: Positions | None = None, pinned: Collection[str] = ()
+    ) -> Positions:
+        """``previous`` (issue #18): start positions (``randomize: false``); the nodes in ``pinned`` (fCoSE) are held
+        by its ``fixedNodeConstraint``. Sent y-down, cytoscape.js's convention."""
         if not (JS_DIR / "node_modules").exists():
             raise RuntimeError(f"cytoscape.js layouts need: cd {JS_DIR} && npm ci")
         g = pathway.graph
@@ -194,8 +200,8 @@ def _cytoscape(algorithm: str, compound: bool = False, reactions: bool = True) -
         }
         if previous:
             payload["positions"] = {n: [x, -y] for n, (x, y) in previous.items() if n in g}
-            if pin:
-                payload["fixed"] = sorted(payload["positions"])
+            if fixed := sorted(set(pinned) & set(payload["positions"])):
+                payload["fixed"] = fixed
         result = subprocess.run(
             ["node", str(JS_DIR / "layout.mjs")], input=json.dumps(payload), capture_output=True, text=True, check=False
         )
