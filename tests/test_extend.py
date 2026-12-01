@@ -598,3 +598,115 @@ def test_write_reduced_refuses_ids_it_cannot_remove(chain, tmp_path):
 
     with pytest.raises(ValueError, match="no_such_reaction"):
         write_reduced(chain, {"r0", "no_such_reaction"}, tmp_path / "reduced.xml")
+
+
+# the report's section (#18, part 3)
+
+
+def _write_extend(out: Path, rows: list[dict]) -> None:
+    import csv
+
+    from layout_benchmark.extend import COLUMNS
+
+    with (out / "extend.csv").open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=COLUMNS)
+        w.writeheader()
+        for r in rows:
+            w.writerow(dict.fromkeys(COLUMNS, "") | r)
+
+
+def _results(models=("m",)) -> list[dict]:
+    rows = [
+        {"model": m, "layout": layout, "seconds": "1", "crossings": "1", "species": "2", "reactions": "1", "edges": "2"}
+        for m in models
+        for layout in ("graphviz-neato", "networkx-spring")
+    ]
+    return rows
+
+
+def _ext(model, layout, scenario, mode, **values) -> dict:
+    return {"model": model, "layout": layout, "scenario": scenario, "mode": mode} | {
+        k: str(v) for k, v in values.items()
+    }
+
+
+def test_report_shows_the_extension_check_only_where_it_was_run(tmp_path):
+    from layout_benchmark.report import write_report
+
+    index = write_report(tmp_path, _results()).read_text()
+    assert "Building on a previous layout" not in index
+    assert "Building on a previous layout" not in (tmp_path / "summary.html").read_text()
+    _write_extend(
+        tmp_path,
+        [
+            _ext(
+                "m",
+                "graphviz-neato",
+                "tail",
+                "relayout",
+                median_shift=0.31,
+                kept_share=0,
+                kept_share_aligned=0.5,
+                score=70,
+            ),
+            _ext("m", "graphviz-neato", "tail", "warm", error="RuntimeError: boom"),
+        ],
+    )
+    index = write_report(tmp_path, _results()).read_text()
+    section = index[index.index("Building on a previous layout") :]
+    assert '<td data-v="0.31">0.31</td>' in section
+    assert '<td data-v="0">0</td>' in section and '<td data-v="0.5">0.5</td>' in section
+    assert 'title="RuntimeError: boom">failed</td>' in section
+    assert "networkx-spring" not in section.split("</table>")[0]  # no row for a layout the check didn't run
+
+
+def test_summary_takes_the_median_over_the_models_per_layout_mode_and_scenario(tmp_path):
+    from layout_benchmark.report import write_report
+
+    _write_extend(
+        tmp_path,
+        [
+            _ext("a", "graphviz-neato", "tail", "relayout", median_shift=0.1, kept_share_aligned=1, score=60),
+            _ext("b", "graphviz-neato", "tail", "relayout", median_shift=0.3, kept_share_aligned=0, score=80),
+            _ext("b", "graphviz-neato", "random", "relayout", median_shift=0.9),
+            _ext("a", "graphviz-neato", "tail", "pinned", error="Timeout"),
+        ],
+    )
+    write_report(tmp_path, _results(("a", "b")))
+    summary = (tmp_path / "summary.html").read_text()
+    section = summary[summary.index("Building on a previous layout") :]
+    tail = section[section.index("<td>tail</td><td>relayout</td>") :].split("</tr>")[0]
+    assert (
+        '<td data-v="0.2">0.2</td>' in tail
+        and '<td data-v="0.5">0.5</td>' in tail
+        and '<td data-v="70">70</td>' in tail
+    )
+    assert '<td data-v="2">2</td><td data-v="0">0</td>' in tail  # models measured, failed
+    pinned = section[section.index("<td>tail</td><td>pinned</td>") :].split("</tr>")[0]
+    assert '<td data-v="0">0</td><td data-v="1">1</td>' in pinned
+
+
+def test_read_extend_refuses_a_row_twice(tmp_path):
+    from layout_benchmark.report_extend import read_extend
+
+    assert read_extend(tmp_path) == []
+    row = _ext("m", "graphviz-neato", "tail", "relayout", median_shift=0.1)
+    _write_extend(tmp_path, [row, row])
+    with pytest.raises(ValueError, match="twice"):
+        read_extend(tmp_path)
+
+
+def test_publish_copies_the_extension_check(tmp_path):
+    from click.testing import CliRunner
+
+    from layout_benchmark.__main__ import main
+    from layout_benchmark.runner import write_results
+
+    out, site = tmp_path / "run", tmp_path / "site"
+    out.mkdir()
+    write_results(out, _results())
+    _write_extend(out, [_ext("m", "graphviz-neato", "tail", "relayout", median_shift=0.31)])
+    result = CliRunner().invoke(main, ["publish", str(out), str(site)])
+    assert result.exit_code == 0, result.output
+    assert (site / "run" / "extend.csv").exists()
+    assert "Building on a previous layout" in (site / "run" / "index.html").read_text()

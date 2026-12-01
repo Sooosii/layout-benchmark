@@ -7,6 +7,7 @@ from pathlib import Path
 import click
 
 from .layouts import REGISTRY
+from .report_extend import EXTEND
 from .runner import read_results, write_results
 
 
@@ -329,6 +330,8 @@ def publish(out, site, name):
         shutil.copy(out / "sets.json", dest / "sets.json")
     if (out / "reproducibility.csv").exists():  # the reproducibility check, shown in the report
         shutil.copy(out / "reproducibility.csv", dest / "reproducibility.csv")
+    if (out / EXTEND).exists():  # the extension check, shown in the report
+        shutil.copy(out / EXTEND, dest / EXTEND)
     write_results(dest, public_rows)
     write_report(dest, rows, local=False)
     write_site_index(site)

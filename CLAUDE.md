@@ -30,7 +30,8 @@ with changes (layouts, options, output).
 - `reference.py`: reference layouts (`reference_drawing`: SBGN maps, matching SBML ids to glyphs, compartment
   glyphs; Escher maps; SBML Layout).
 - `render.py`: the one SVG renderer. `report.py`: the HTML page (pictures, a score table per model) and
-  `summary.html` (median rank per layout and metric; the columns come from `metrics.METRICS`). `runner.py`: runs
+  `summary.html` (median rank per layout and metric; the columns come from `metrics.METRICS`);
+  `report_extend.py`: the extension check's tables in both. `runner.py`: runs
   and results.
 - `manifest.py` + `benchmark.yaml`: the benchmark's sets of models, with where each comes from (URLs, GitHub globs,
   local files), references, links and credits; the cache paths (`<data>/<set>/<name>`) and the lock file.
@@ -54,8 +55,8 @@ with changes (layouts, options, output).
   Open Meta Maps via `external.*_extended`), matched by model node (`matched_positions`: Escher drawn ids carry the map's node numbers, which an extended map
   renumbers; clones keyed by their links), compared with `compare_extension` (the shifts are
   `reproducibility.shifts`, shared with `compare_runs`; `kept_share` is `metrics.kept_in_place` without alignment).
-  The `extend` command writes its own table (`COLUMNS`); runs go through `runner.run_in_process`. Not in the report
-  yet. `warm`/`pinned` (`EXTENSIONS`, agreed in #18 as separate rows): the full model laid out from `start_positions`
+  The `extend` command writes its own table (`COLUMNS`); runs go through `runner.run_in_process`. The report shows
+  it where `OUT/extend.csv` exists (`report_extend.py`). `warm`/`pinned` (`EXTENSIONS`, agreed in #18 as separate rows): the full model laid out from `start_positions`
   (the reduced drawing, new nodes in waves next to their placed neighbours), through the adapters' keyword-only
   `previous`/`pin` (their default run is unchanged): networkx spring `fixed=`, Graphviz `pos` / `pos!` with
   `inputscale=72` (input in inches otherwise), cytoscape positions sent y-down and fCoSE's `fixedNodeConstraint`.
