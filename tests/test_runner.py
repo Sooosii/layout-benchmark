@@ -240,3 +240,20 @@ def test_tool_version_is_the_tools_own(tmp_path):
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
     subprocess.run([*git, "tag", "v1.2"], check=True)
     assert _tool_version(clone, "x") == "v1.2"
+
+
+def test_the_site_index_links_the_api_docs_and_does_not_list_them_as_a_run(tmp_path):
+    """Issue #39: the API docs live in SITE/api/ (published by the docs workflow); the landing page links them and
+    lists only the runs."""
+    from layout_benchmark.__main__ import write_site_index
+
+    for folder in ("all", "api"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "index.html").write_text("page")
+    (tmp_path / "not-a-run").mkdir()
+    write_site_index(tmp_path)
+    page = (tmp_path / "index.html").read_text()
+    assert '<a href="api/index.html">API docs</a>' in page
+    assert '<li><a href="all/index.html">all</a></li>' in page
+    assert '<li><a href="api/' not in page and "not-a-run" not in page
+    assert (tmp_path / ".nojekyll").exists()

@@ -227,6 +227,7 @@ def run(
                 if drawing.has_clones:
                     notes.append(f"{drawing.graph.number_of_nodes()} drawn nodes (clones)")
                 row["note"] = "; ".join(notes)
+                row.update(drawing.info)  # what the tool reports about its drawing (Open Meta Maps: map reuse)
                 # partial layouts (references, tools that leave nodes out) are drawn without the missing nodes
                 # the JSON and the metrics keep the tool's own coordinates; pictures use the common scale
                 (folder / f"{name}.json").write_text(json.dumps(drawing.to_json(), indent=1))

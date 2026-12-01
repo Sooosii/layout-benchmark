@@ -433,6 +433,17 @@ METRICS = [
         "reference",
         "the model nodes placed in both the layout and the reference",
     ),
+    Metric(
+        "reference_kept",
+        "kept",
+        "reference",
+        None,
+        "how much of the reference is drawn as it is there (a tool that reuses the reference map copies it)",
+        "reference",
+        "the share of the nodes in both where the layout has them as the reference does, after fitting the layout onto "
+        "the reference by a uniform scale and a translation (no rotation or mirroring), within 1% of the reference's "
+        "diagonal; not ranked: not better or worse, a note on how much was copied",
+    ),
 ]
 # the report's order of the sources: the pathway maps (the project's rules, then our own checks), the comparison
 # with the reference, general graph drawing last; within a source, as listed above
@@ -652,13 +663,74 @@ def compartment_metrics(drawing: Drawing, pathway: Pathway) -> dict[str, float |
     }
 
 
+KEPT_TOLERANCE = 0.01  # a node is "kept in place" within this share of the drawing's diagonal
+
+
+def kept_in_place(first: Positions, second: Positions, align: bool = False) -> dict[str, float | None]:
+    """How much of ``first`` is drawn as it is in ``second``: the share of their common nodes at the same position,
+    within ``KEPT_TOLERANCE`` of ``first``'s diagonal. ``kept_nodes``: the common nodes compared.
+
+    Without ``align`` the coordinates are compared as they are (a map extended in place, issue #18). With ``align``,
+    ``second`` may be a scaled and moved copy (a tool reusing a map): the share is that of the largest part of
+    ``first`` drawn under one uniform scale and translation (no rotation or mirroring: a copy keeps its
+    orientation). The candidates come from pairs of nodes (a fixed set, so the result doesn't vary), each counted
+    by how many nodes it puts in place; the best is refitted on those nodes. A least-squares fit of all nodes
+    would be pulled off by the nodes that aren't copied."""
+    common = sorted(set(first) & set(second))
+    none = {"kept_share": None, "kept_nodes": float(len(common))}
+    if len(common) < 3:
+        return none
+    a = np.array([first[n] for n in common], dtype=float)
+    b = np.array([second[n] for n in common], dtype=float)
+    diagonal = float(np.hypot(*np.ptp(a, axis=0)))
+    if diagonal == 0:
+        return none
+    tolerance = KEPT_TOLERANCE * diagonal
+    if not align:
+        return {
+            "kept_share": float((np.linalg.norm(a - b, axis=1) <= tolerance).mean()),
+            "kept_nodes": float(len(common)),
+        }
+
+    def placed(scale, shift):  # nodes of `second`, mapped onto `first`, within the tolerance
+        return np.linalg.norm(b * scale + shift - a, axis=1) <= tolerance
+
+    n = len(common)
+    starts = np.unique(np.linspace(0, n - 1, min(n, 200)).astype(int))
+    best = np.zeros(n, dtype=bool)
+    for i in starts:
+        for step in (1, max(1, n // 3), max(1, n // 2)):
+            j = (i + step) % n
+            da, db = np.linalg.norm(a[i] - a[j]), np.linalg.norm(b[i] - b[j])
+            if da == 0 or db == 0:
+                continue
+            scale = da / db
+            inliers = placed(scale, a[i] - b[i] * scale)
+            if inliers.sum() > best.sum():
+                best = inliers
+    if best.sum() >= 2:  # refit on the nodes in place: least squares, scale and translation
+        ca, cb = a[best] - a[best].mean(0), b[best] - b[best].mean(0)
+        spread = float((cb**2).sum())
+        if spread:
+            scale = float((ca * cb).sum()) / spread
+            refit = placed(scale, a[best].mean(0) - b[best].mean(0) * scale)
+            best = refit if refit.sum() >= best.sum() else best
+    return {"kept_share": float(best.mean()), "kept_nodes": float(len(common))}
+
+
 def reference_similarity(pos: Positions, reference: Positions, k: int = 5) -> dict[str, float | None]:
     """Similarity to a reference layout on the model nodes both draw (one position each: the primary clone),
     invariant to translation, scale, rotation and mirroring: Procrustes disparity (0 = identical), Spearman
     correlation of pairwise distances, and the mean share of each node's k nearest neighbours that are the same."""
     common = sorted(set(pos) & set(reference))
     if len(common) < 3:
-        return {"procrustes": None, "distance_correlation": None, "knn_preservation": None, "reference_nodes": None}
+        return {
+            "procrustes": None,
+            "distance_correlation": None,
+            "knn_preservation": None,
+            "reference_nodes": None,
+            "reference_kept": None,
+        }
     a = np.array([pos[n] for n in common], dtype=float)
     b = np.array([reference[n] for n in common], dtype=float)
     try:
@@ -681,6 +753,8 @@ def reference_similarity(pos: Positions, reference: Positions, k: int = 5) -> di
         "distance_correlation": float(corr),
         "knn_preservation": preservation,
         "reference_nodes": float(len(common)),
+        # the share of the reference drawn as it is there (after a uniform scale and a translation): copying
+        "reference_kept": kept_in_place(reference, pos, align=True)["kept_share"],
     }
 
 
