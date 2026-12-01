@@ -656,7 +656,10 @@ def test_report_shows_the_extension_check_only_where_it_was_run(tmp_path):
     section = index[index.index("Building on a previous layout") :]
     assert '<td data-v="0.31">0.31</td>' in section
     assert '<td data-v="0">0</td>' in section and '<td data-v="0.5">0.5</td>' in section
-    assert 'title="RuntimeError: boom">failed</td>' in section
+    assert section.count('<td data-v="" title="RuntimeError: boom">failed</td>') == 4
+    table = section.split("</table>")[0]
+    heads = table.count("<th ")
+    assert all(row.count("<td") == heads for row in table.split("<tbody>")[1].split("</tr>")[:-1])
     assert "networkx-spring" not in section.split("</table>")[0]  # no row for a layout the check didn't run
 
 
@@ -710,3 +713,17 @@ def test_publish_copies_the_extension_check(tmp_path):
     assert result.exit_code == 0, result.output
     assert (site / "run" / "extend.csv").exists()
     assert "Building on a previous layout" in (site / "run" / "index.html").read_text()
+
+
+def test_a_model_that_failed_shows_as_failed_rows(tmp_path):
+    """The rows ``extend`` writes for a model it couldn't read or reduce: every key filled, so read without a clash."""
+    from layout_benchmark.extend import _error_rows
+    from layout_benchmark.report_extend import read_extend, summary_table
+
+    runs = [("graphviz-neato", "relayout"), ("graphviz-neato", "warm")]
+    rows = list(_error_rows("m", 0.2, 0, 10, ["tail", "random"], runs, "reduce: ValueError: x"))
+    _write_extend(tmp_path, rows)
+    read = read_extend(tmp_path)
+    assert len(read) == 4
+    summary = summary_table(read)
+    assert summary.count('<td data-v="0">0</td><td data-v="1">1</td>') == 4

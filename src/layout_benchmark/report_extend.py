@@ -96,7 +96,8 @@ def model_table(model: str, rows: list[dict]) -> str:
     for r in _order(mine):
         cells = [f"<td>{escape(r[k])}</td>" for k in ("layout", "scenario", "mode")]
         if r.get("error"):
-            cells.append(f'<td colspan={len(SHOWN)} title="{escape(r["error"])}">failed</td>')
+            # a cell per column, as the sort script reads every row's cell i
+            cells += [f'<td data-v="" title="{escape(r["error"])}">failed</td>'] * len(SHOWN)
         else:
             cells += [_cell(_number(r.get(c))) for c, _, _ in SHOWN]
         body.append(f"<tr>{''.join(cells)}</tr>")
