@@ -562,3 +562,39 @@ def test_the_reduced_drawing_is_laid_out_once_per_layout_and_scenario(chain, mon
     rows = list(extend.check([chain], ["networkx-spring"], modes=("relayout", "pinned"), scenarios=("tail",)))
     assert len(rows) == 2 and not any(r["error"] for r in rows)
     assert sorted(calls) == [("networkx-spring", 8), ("networkx-spring", 10)]  # reduced once, full once
+
+
+def test_a_high_fraction_leaves_at_least_one_reaction(chain):
+    """#59 review (minor): round(0.95 x 10) is 10, which left an empty model; at most n - 1 reactions go."""
+    from layout_benchmark.extend import reactions_to_remove
+
+    p = read_sbml(chain)
+    for scenario in ("tail", "random"):
+        assert len(reactions_to_remove(p, scenario, 0.95, seed=0)) == 9
+
+
+def test_a_model_that_cannot_be_reduced_gets_error_rows_and_the_run_goes_on(chain, tiny_sbml, monkeypatch, tmp_path):
+    """#59 review (minor): a failure while preparing one model's reduced versions stopped the whole command."""
+    from layout_benchmark import extend
+
+    other = make_sbml(tmp_path / "other.xml", [(f"q{i}", [f"T{i}"], [f"T{i + 1}"], []) for i in range(6)])
+    real = extend.write_reduced
+
+    def fails_for_chain(source, remove, out):
+        if source.name == "chain.xml":
+            raise RuntimeError("cannot write")
+        return real(source, remove, out)
+
+    monkeypatch.setattr(extend, "write_reduced", fails_for_chain)
+    rows = list(extend.check([chain, other], ["networkx-spring"], scenarios=("random",)))
+    assert [(r["model"], bool(r["error"])) for r in rows] == [("chain", True), ("other", False)]
+    assert "cannot write" in rows[0]["error"]
+
+
+def test_write_reduced_refuses_ids_it_cannot_remove(chain, tmp_path):
+    """#59 review (minor): an id that is not an SBML reaction (an SBML-qual transition, say) was silently kept while
+    the row reported it removed."""
+    from layout_benchmark.extend import write_reduced
+
+    with pytest.raises(ValueError, match="no_such_reaction"):
+        write_reduced(chain, {"r0", "no_such_reaction"}, tmp_path / "reduced.xml")

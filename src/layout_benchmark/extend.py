@@ -94,7 +94,7 @@ def reactions_to_remove(pathway: Pathway, scenario: str, fraction: float, seed: 
     if scenario not in SCENARIOS:
         raise ValueError(f"unknown scenario {scenario!r}: one of {', '.join(SCENARIOS)}")
     reactions = sorted(n for n, d in pathway.graph.nodes(data=True) if d["kind"] == REACTION)
-    target = max(1, round(fraction * len(reactions)))
+    target = min(max(1, round(fraction * len(reactions))), max(1, len(reactions) - 1))  # one stays at least
     rng = random.Random(seed)
     if scenario == "random":
         return rng.sample(reactions, target)
@@ -150,8 +150,9 @@ def write_reduced(source: Path, remove: set[str], out: Path) -> Path:
     model is laid out with the same inputs as the full one."""
     doc = libsbml.readSBMLFromFile(str(source))
     model = doc.getModel()
-    for rid in sorted(remove):
-        model.removeReaction(rid)
+    missing = [rid for rid in sorted(remove) if model.removeReaction(rid) is None]
+    if missing:  # an SBML-qual transition or an unknown id: the row would report a reaction removed that was not
+        raise ValueError(f"not SBML reactions, cannot remove: {', '.join(missing)}")
     used = set()
     for r in model.getListOfReactions():
         for refs in (r.getListOfReactants(), r.getListOfProducts(), r.getListOfModifiers()):
@@ -284,18 +285,27 @@ def check(
     for item in models:
         spec = item if isinstance(item, ModelSpec) else spec_for(item)
         model = (names or {}).get(spec.path, spec.name or spec.path.stem)
-        full = model_pathway(spec, model)
-        base = {"model": model, "fraction": fraction, "seed": seed, "reactions": len(full.reactions)}
         runs = [(name, mode) for name in layouts for mode in modes if _applies(name, mode)]
+        try:
+            full = model_pathway(spec, model)
+        except Exception as ex:  # noqa: BLE001 -- the model's rows carry the error; the other models still run
+            yield from _error_rows(model, fraction, seed, None, scenarios, runs, f"model: {_error(ex)}")
+            continue
+        base = {"model": model, "fraction": fraction, "seed": seed, "reactions": len(full.reactions)}
         full_runs: dict[str, tuple] = {}  # relayout: the full model's drawing per layout, shared by the scenarios
         with tempfile.TemporaryDirectory() as tmp:
             for scenario in scenarios:
                 reduced, removed = None, None
                 reduced_runs: dict[str, tuple] = {}  # the reduced drawing per layout, shared by the modes
                 if len(full.reactions) >= MIN_REACTIONS:
-                    remove = reactions_to_remove(full, scenario, fraction, seed)
-                    path = write_reduced(spec.path, set(remove), Path(tmp) / scenario / spec.path.name)
-                    reduced, removed = model_pathway(dataclasses.replace(spec, path=path), model), len(remove)
+                    try:
+                        remove = reactions_to_remove(full, scenario, fraction, seed)
+                        path = write_reduced(spec.path, set(remove), Path(tmp) / scenario / spec.path.name)
+                        reduced, removed = model_pathway(dataclasses.replace(spec, path=path), model), len(remove)
+                    except Exception as ex:  # noqa: BLE001 -- this scenario's rows carry the error
+                        problem = f"reduce: {_error(ex)}"
+                        yield from _error_rows(model, fraction, seed, len(full.reactions), [scenario], runs, problem)
+                        continue
                 for name, mode in runs:
                     row = dict.fromkeys(COLUMNS)
                     row.update(base, layout=name, scenario=scenario, mode=mode, removed=removed)
@@ -304,6 +314,28 @@ def check(
                         yield row
                     else:
                         yield _extend_row(row, name, mode, reduced, full, seed, timeout, full_runs, reduced_runs)
+
+
+def _error(ex: Exception) -> str:
+    return f"{type(ex).__name__}: {ex}"
+
+
+def _error_rows(model, fraction, seed, reactions, scenarios, runs, error) -> Iterator[dict]:
+    """A row per scenario, layout and mode with ``error``: a model that couldn't be read or reduced."""
+    for scenario in scenarios:
+        for name, mode in runs:
+            row = dict.fromkeys(COLUMNS)
+            row.update(
+                model=model,
+                fraction=fraction,
+                seed=seed,
+                reactions=reactions,
+                layout=name,
+                scenario=scenario,
+                mode=mode,
+                error=error,
+            )
+            yield row
 
 
 def _applies(name: str, mode: str) -> bool:
